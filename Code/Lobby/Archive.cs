@@ -18,7 +18,7 @@ public sealed class Archive( IShelf shelf )
 	const string Letters = "abcdefgh";
 
 	/// <param name="Problem">Empty when the world can be opened.</param>
-	public sealed record Slot( string Id, string Name, string Preset, long Created, long Saved, int Pieces, bool Recovered, string Problem = "" )
+	public sealed record Slot( string Id, string Name, string Preset, long Created, long Saved, int Pieces, string Problem = "" )
 	{
 		public bool Usable => Problem.Length == 0;
 	}
@@ -37,10 +37,10 @@ public sealed class Archive( IShelf shelf )
 			if ( !Guid.TryParseExact( id, "N", out _ ) ) continue;
 			try
 			{
-				var file = Open( id, out bool recovered );
-				if ( file != null ) slots.Add( new( id, file.Name, file.Preset, file.Created, file.Saved, file.Pieces, recovered ) );
+				var file = Open( id, out _ );
+				if ( file != null ) slots.Add( new( id, file.Name, file.Preset, file.Created, file.Saved, file.Pieces ) );
 			}
-			catch ( Exception e ) { slots.Add( new( id, "Unreadable world", "", 0, 0, 0, false, e is SaveException ? e.Message : "Could not be read" ) ); }
+			catch ( Exception e ) { slots.Add( new( id, "Unreadable world", "", 0, 0, 0, e is SaveException ? e.Message : "Could not be read" ) ); }
 		}
 		return slots.OrderBy( s => !s.Usable ).ThenByDescending( s => s.Saved ).ThenBy( s => s.Id ).ToList();
 	}
@@ -95,7 +95,7 @@ public sealed class Archive( IShelf shelf )
 		shelf.Write( target, bytes );
 		var check = shelf.Read( target, WorldFile.MaxBytes );
 		if ( check == null || !check.AsSpan().SequenceEqual( bytes ) ) throw new SaveException( "The save could not be verified" );
-		return new( id, next.Name, preset, created, saved, pieces, false );
+		return new( id, next.Name, preset, created, saved, pieces );
 	}
 
 	public Slot Rename( string id, string name )

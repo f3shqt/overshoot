@@ -51,7 +51,7 @@ internal sealed class WorkGrid
 		var ground = course.Ground;
 		float foot = ground.Solid( from ) ? ground.HeightAt( from ) : course.Preset.Water ?? course.Preset.KillZ;
 		if ( level - foot < 5 ) { drop.Hide(); return; }
-		drop.Draw( new[] { from, from.WithZ( foot ) }, new Color( 1, .96f, .87f, .95f ), half * 3, distance );
+		drop.Draw( new[] { from, from.WithZ( foot ) }, new Color( 1, .96f, .87f, .95f ), half * 3 );
 	}
 
 	void Line( Vector3 a, Vector3 b, float half )
@@ -90,7 +90,7 @@ internal sealed class Stroke
 	}
 
 	/// <param name="end">Alpha at the last point, when the line should fade along its length.</param>
-	public void Draw( IReadOnlyList<Vector3> points, Color tint, float width, float distance, float? end = null )
+	public void Draw( IReadOnlyList<Vector3> points, Color tint, float width, float? end = null )
 	{
 		if ( points.Count < 2 || tint.a < .01f ) { Hide(); return; }
 		go.Enabled = true;

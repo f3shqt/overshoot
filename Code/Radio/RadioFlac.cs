@@ -17,16 +17,6 @@ internal static class RadioFlac
 	static readonly int[] FrameCrc = CrcTable( 16, 0x8005 );
 	static readonly int[] LeadingZeros = CountZeros();
 
-	internal static short[] Decode( byte[] data, out int rate )
-	{
-		rate = 0;
-		var reader = new Reader( data );
-		short[] result;
-		do result = reader.ReadChunk(); while ( result == null );
-		rate = reader.Rate;
-		return result;
-	}
-
 	static InvalidOperationException Invalid() => new( "Invalid or unsupported FLAC stream." );
 
 	static int[] CrcTable( int width, int polynomial )

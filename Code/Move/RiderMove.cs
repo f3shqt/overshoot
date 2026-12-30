@@ -29,7 +29,6 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 	public float Speed => Velocity.WithZ( 0 ).Length;
 	/// <summary>Best speed of this run. Back to zero on restart or after standing still for a few seconds.</summary>
 	public float Peak { get; private set; }
-	public bool Sliding => tracked && wasGrounded && ride.Sliding;
 	float idle;
 
 	protected override void OnStart()

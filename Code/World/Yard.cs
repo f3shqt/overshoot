@@ -103,7 +103,7 @@ internal static class Yard
 	{
 		Preset = new()
 		{
-			Key = "yard", Name = "The Yard", Line = "Flat, open and yours", Cells = 160, Height = Height, Water = Water, KillZ = -300,
+			Key = "yard", Name = "The Yard", Cells = 160, Height = Height, Water = Water, KillZ = -300,
 			Spawn = new( Start, 0, 1 ), Starter = Starter, Plant = Plant
 		},
 		Coats = new Coat[]
@@ -112,7 +112,6 @@ internal static class Yard
 			new( p => Coast( p.x, p.y ) < -900 ? 100 : p.z + 18 - 16 * Shape.Noise( p.x / 340, p.y / 340, 24 ), ( p, n ) => p.z < Water + 14 ? Paint.Damp : Paint.Sand )
 		},
 		Markings = Lines(), Routes = Routes, Islands = .16f,
-		Menu = new( new( Start + 1500, 60, 120 ), 2500, 760, 205, 62 ),
-		Overview = new( new( -900, 0, 0 ), 9600, 3600, 214, 58 )
+		Menu = new( new( Start + 1500, 60, 120 ), 2500, 760, 205, 62 )
 	};
 }

@@ -9,7 +9,6 @@ public sealed class SceneryTag : Component { public int Index { get; set; } }
 public sealed class WorldView : Component
 {
 	public static WorldView Current { get; private set; }
-	public static WorldPreset[] Presets { get; } = Worlds.All;
 	public Course Course { get; private set; }
 	public bool Showroom { get; private set; }
 
@@ -65,9 +64,6 @@ public sealed class WorldView : Component
 		scenery.Clear();
 		afloat.Clear();
 	}
-
-	/// <summary>The scenery index behind a trace hit, or -1.</summary>
-	public static int SceneryOf( GameObject hit ) => hit.IsValid() ? hit.Components.GetInAncestorsOrSelf<SceneryTag>()?.Index ?? -1 : -1;
 
 	void OnApplied( Change change )
 	{

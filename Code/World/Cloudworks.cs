@@ -159,13 +159,12 @@ internal static class Cloudworks
 	{
 		Preset = new()
 		{
-			Key = "cloudworks", Name = "Cloudworks", Line = "Mind the gaps", Cells = 160, Height = Height, Land = Land, Water = null, KillZ = Kill,
+			Key = "cloudworks", Name = "Cloudworks", Cells = 160, Height = Height, Land = Land, Water = null, KillZ = Kill,
 			Spawn = new( -3200, -700, Home.Z + 1 ), Starter = Starter, Plant = Plant
 		},
 		Coats = new Coat[] { new( Lane, ( p, n ) => Paint.Slabs( p, new( 146, 148, 140, 255 ), 300 ) ) },
 		Markings = Lines(), Routes = Routes, Islands = .5f,
 		Menu = new( new( 300, 300, 620 ), 4300, 1250, 206, 62 ),
-		Overview = new( new( 0, 300, 350 ), 9400, 3500, 214, 60 ),
 		Sky = new()
 		{
 			Horizon = new( 224, 188, 164, 255 ), Low = new( 134, 184, 208, 255 ), Mid = new( 78, 150, 200, 255 ), High = new( 44, 104, 176, 255 ),

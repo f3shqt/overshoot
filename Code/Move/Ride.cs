@@ -15,7 +15,7 @@ public struct RideState
 	public static RideState Fresh => new() { Normal = Vector3.Up, Climb = Vector3.Up, SinceClimb = 1000 };
 }
 
-/// <summary>The velocity rules for a runner. No scene access, so every rule is checked offline.
+/// <summary>The velocity rules for a runner. No scene access.
 /// The stock controller keeps only horizontal velocity while grounded. "Flat" below means that part, and
 /// <see cref="Surface"/> gives the real velocity along the slope.</summary>
 public static class Ride

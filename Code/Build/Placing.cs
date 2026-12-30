@@ -55,7 +55,7 @@ public static class Placing
 	public static Spot At( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip = null )
 	{
 		var info = PieceInfo.Of( hand.Kind );
-		return info.Structure ? Structure( course, aim, hand, skip ) : info.Pad ? Pad( course, aim, hand, skip ) : Prop( course, aim, hand );
+		return info.Structure ? Structure( course, aim, hand, skip ) : info.Pad ? Pad( course, aim, hand, skip ) : Prop( aim, hand );
 	}
 
 	/// <summary>What a part in hand can rest on. Structures look straight through plates and props.</summary>
@@ -428,7 +428,7 @@ public static class Placing
 
 	// ---- boombox ----
 
-	static Spot Prop( Course course, Aim aim, Hand hand )
+	static Spot Prop( Aim aim, Hand hand )
 	{
 		// The front of a speaker looks back at whoever puts it down.
 		float yaw = hand.Facing * 90 + (hand.Kind == PieceKind.Boombox ? 180 : 0) + hand.Fine * Degrees;

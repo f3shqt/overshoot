@@ -6,7 +6,7 @@ internal sealed record Coat( Func<Vector3, float> Inside, Func<Vector3, Vector3,
 /// <summary>A flat stripe or marking drawn on the ground.</summary>
 internal readonly record struct Marking( Vector2 Centre, Vector2 Half, float Yaw, Color32 Tint );
 
-/// <summary>A camera framing for the menu background, the world card and the previews.</summary>
+/// <summary>A camera framing for the menu background.</summary>
 internal readonly record struct Shot( Vector3 Target, float Distance, float Height, float Yaw, float Fov );
 
 /// <summary>A tested way to ride the starter parts: feet positions to steer through, in order.</summary>
@@ -23,7 +23,6 @@ internal sealed class WorldLook
 	public Marking[] Markings { get; init; } = Array.Empty<Marking>();
 	public Func<Ground, Route[]> Routes { get; init; } = _ => Array.Empty<Route>();
 	public Shot Menu { get; init; } = new( Vector3.Up * 100, 3000, 900, -140, 65 );
-	public Shot Overview { get; init; } = new( Vector3.Zero, 11000, 6500, -140, 55 );
 	public bool Clouds => Preset?.Water == null;
 	public SkyLook Sky { get; init; } = new();
 	/// <summary>Chance of a distant island on each bearing. The Yard keeps an open horizon.</summary>

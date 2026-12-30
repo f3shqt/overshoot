@@ -83,7 +83,6 @@ internal sealed class Trail
 	readonly float[] along;
 	readonly (float X0, float Y0, float X1, float Y1)[] boxes;
 	public float Length => along[^1];
-	public IReadOnlyList<Vector3> Points => points;
 
 	/// <summary>Soften spreads each corner out, so a bend has one wide radius that a fast runner can hold.</summary>
 	public Trail( bool closed, int soften, params Vector3[] knots )

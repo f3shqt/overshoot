@@ -79,15 +79,6 @@ public sealed class Facets
 	public void Plate( float x, float y, float dx, float dy, float cut, float low, float high, Color32 side, Color32 top ) =>
 		Prism( Clipped( x, y, dx, dy, cut ), low, high, side, top );
 
-	/// <summary>An eight-sided bolt head standing on a horizontal deck.</summary>
-	public void Bolt( float x, float y, float z, float radius, float height, Color32 tint )
-	{
-		var ring = new Vector2[6];
-		for ( int i = 0; i < 6; i++ )
-			ring[i] = new Vector2( x + radius * MathF.Cos( i * MathF.Tau / 6 ), y + radius * MathF.Sin( i * MathF.Tau / 6 ) );
-		Prism( ring, z, z + height, tint, tint, false );
-	}
-
 	/// <summary>A box in any orientation.</summary>
 	public void Box( Transform pose, Vector3 half, Color32 tint, Color32? top = null )
 	{
@@ -98,32 +89,6 @@ public sealed class Facets
 		Quad( P( 1, 1, -1 ), P( -1, 1, -1 ), P( -1, 1, 1 ), P( 1, 1, 1 ), tint, -8 );
 		Quad( P( 1, -1, -1 ), P( 1, 1, -1 ), P( 1, 1, 1 ), P( 1, -1, 1 ), tint );
 		Quad( P( -1, 1, -1 ), P( -1, -1, -1 ), P( -1, -1, 1 ), P( -1, 1, 1 ), tint, -12 );
-	}
-
-	public void Box( Vector3 centre, Vector3 half, Color32 tint, Color32? top = null ) => Box( new Transform( centre ), half, tint, top );
-
-	/// <summary>A disc or drum lying along local Y. Used for wheels and lamps.</summary>
-	public void Drum( Vector3 centre, float radius, float half, int sides, Color32 rim, Color32 face, float faceRadius = 1 )
-	{
-		Vector3 P( int i, float y, float r ) => centre + new Vector3( r * MathF.Cos( i * MathF.Tau / sides ), y, r * MathF.Sin( i * MathF.Tau / sides ) );
-		for ( int i = 0; i < sides; i++ )
-		{
-			int shade = i % 2 == 0 ? 0 : -9;
-			Quad( P( i, half, radius ), P( i + 1, half, radius ), P( i + 1, -half, radius ), P( i, -half, radius ), rim, shade );
-			foreach ( int s in new[] { -1, 1 } )
-			{
-				var mid = centre + Vector3.Left * (s * half);
-				var a = P( i, s * half, radius * faceRadius );
-				var b = P( i + 1, s * half, radius * faceRadius );
-				if ( s < 0 ) Face( mid, a, b, face );
-				else Face( mid, b, a, face );
-				if ( faceRadius >= 1 ) continue;
-				var c = P( i, s * half, radius );
-				var d = P( i + 1, s * half, radius );
-				if ( s < 0 ) Quad( a, c, d, b, rim, 7 );
-				else Quad( b, d, c, a, rim, 7 );
-			}
-		}
 	}
 
 	/// <summary>Broken basalt and the distant islands.</summary>

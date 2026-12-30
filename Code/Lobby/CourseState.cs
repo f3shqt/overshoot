@@ -25,14 +25,14 @@ public sealed class CourseState
 		Hidden = course.HiddenScenery.Order().ToArray()
 	};
 
-	byte[] Raw( bool counters = true )
+	byte[] Raw()
 	{
 		using var stream = new MemoryStream();
 		using var w = new BinaryWriter( stream );
 		w.Write( Format );
 		w.Write( Preset );
-		w.Write( counters ? Revision : 0 );
-		w.Write( counters ? NextId : 0 );
+		w.Write( Revision );
+		w.Write( NextId );
 		w.Write( Pieces.Length );
 		foreach ( var p in Pieces )
 		{
@@ -51,9 +51,6 @@ public sealed class CourseState
 	}
 
 	public byte[] Encode() => Blob.Pack( Raw() );
-
-	/// <summary>The same for two courses with the same parts, ground and scenery, however they got there.</summary>
-	public static ulong Hash( Course course ) => Blob.Hash( Capture( course ).Raw( false ) );
 
 	/// <summary>Null for a damaged payload. Values are only checked against the world in <see cref="Build"/>.</summary>
 	public static CourseState Decode( byte[] packed )

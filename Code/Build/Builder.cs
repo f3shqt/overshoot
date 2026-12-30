@@ -29,8 +29,6 @@ public sealed partial class Builder : Component
 
 	/// <summary>The live preview, for showing friends. Empty when there is none.</summary>
 	public IReadOnlyList<Piece> PreviewPieces => plan?.Pieces ?? Array.Empty<Piece>();
-	/// <summary>A click now would place at least part of the preview.</summary>
-	public bool PreviewValid => plan?.Change != null;
 	/// <summary>IDs of finished parts being moved, copied or selected.</summary>
 	public IReadOnlyCollection<int> Held => carriedIds ?? (IReadOnlyCollection<int>)selected;
 	/// <summary>Centre of the ground brush on the surface, null when no brush is showing.</summary>
@@ -108,10 +106,6 @@ public sealed partial class Builder : Component
 	}
 
 	public void ClosePalette() => PaletteOpen = false;
-
-	public void Take( PieceKind kind ) => Take( PieceInfo.Of( kind ).Icon );
-	public void TakeTool( GroundTool tool ) => Take( BuildItem.All.First( i => i.Tool == tool ).Key );
-	public void TakeSelect() => Take( Edit );
 
 	/// <summary>Take an item in hand. The palette closes, ready to build.</summary>
 	public void Take( string key )
@@ -227,7 +221,7 @@ public sealed partial class Builder : Component
 		else if ( item?.Kind != null ) PlaceUpdate();
 	}
 
-	/// <summary>Hands off while a menu is open or the player drives. The part stays chosen for afterwards.</summary>
+	/// <summary>Hands off while a menu is open. The part stays chosen for afterwards.</summary>
 	void Rest()
 	{
 		Hint = "";

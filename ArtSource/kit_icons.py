@@ -1,9 +1,11 @@
 """Palette icons, rendered from the game's own meshes.
 
-1. ART_OUT=<folder> Tools/logic.sh art Art        exports every procedural part as JSON
-2. blender -b --factory-startup --python ArtSource/kit_icons.py -- <folder> [names]
+Parts need <folder>/<name>.json, a triangle list that nothing in the repo exports at the moment. The ground
+tools (raise, lower, flatten, restore) need no input.
 
-boombox.png and buggy.png are renders of the imported models and are not touched here.
+blender -b --factory-startup --python ArtSource/kit_icons.py -- <folder> [names]
+
+boombox.png is a render of the imported model and is not touched here.
 """
 from pathlib import Path
 import json

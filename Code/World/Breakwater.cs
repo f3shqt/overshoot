@@ -136,7 +136,7 @@ internal static class Breakwater
 	{
 		Preset = new()
 		{
-			Key = "breakwater", Name = "Breakwater", Line = "Long roads, one big cliff", Cells = 160, Height = Height, Water = Water, KillZ = -300,
+			Key = "breakwater", Name = "Breakwater", Cells = 160, Height = Height, Water = Water, KillZ = -300,
 			Spawn = Spawn.Point + Vector3.Up, SpawnYaw = Spawn.Yaw, Starter = Starter, Plant = Plant
 		},
 		Coats = new Coat[]
@@ -146,7 +146,6 @@ internal static class Breakwater
 		},
 		Routes = Routes, Islands = .42f,
 		Menu = new( new( 1500, 3500, 420 ), 3300, 760, 128, 62 ),
-		Overview = new( new( 0, 300, 100 ), 10200, 4700, 118, 60 ),
 		Sky = new() { Horizon = new( 228, 182, 146, 255 ), Low = new( 124, 178, 196, 255 ), Sun = Rotation.From( 38, -58, 0 ) }
 	};
 }

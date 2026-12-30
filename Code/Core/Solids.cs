@@ -1,6 +1,6 @@
 namespace Overshoot;
 
-/// <summary>Convex overlap and containment for placement. No scene access, so it can be checked offline.</summary>
+/// <summary>Convex overlap and containment for placement. No scene access.</summary>
 public static class Solids
 {
 	public static Vector3[] World( Vector3[] hull, Transform pose )

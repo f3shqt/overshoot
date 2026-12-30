@@ -186,7 +186,7 @@ internal static class Spillway
 	{
 		Preset = new()
 		{
-			Key = "spillway", Name = "Spillway", Line = "High road or low road", Cells = 160, Height = Height, Water = Water, KillZ = -300,
+			Key = "spillway", Name = "Spillway", Cells = 160, Height = Height, Water = Water, KillZ = -300,
 			Spawn = new( SpawnX, 0, Top + 1 ), Starter = Starter, Plant = Plant
 		},
 		Ground = Concrete,
@@ -197,7 +197,6 @@ internal static class Spillway
 		},
 		Markings = Lines(), Routes = Routes, Islands = .3f,
 		Menu = new( new( -300, 500, 330 ), 5000, 1150, -24, 60 ),
-		Overview = new( new( -300, 0, 250 ), 9900, 4700, -32, 58 ),
 		Sky = new() { Horizon = new( 230, 188, 138, 255 ), Low = new( 138, 180, 188, 255 ), Mid = new( 88, 152, 186, 255 ), Sun = Rotation.From( 38, 142, 0 ), Light = new Color( 1, .81f, .59f ) * 1.5f }
 	};
 }

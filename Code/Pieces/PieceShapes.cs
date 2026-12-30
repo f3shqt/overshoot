@@ -8,7 +8,7 @@ public static class PieceShapes
 	static readonly Color32 MarineHigh = Facets.Shade( Kit.Marine, 15 );
 	static Vector2 V( float x, float y ) => new( x, y );
 
-	/// <summary>The jump, launch and strip tops sit low so that feet and tyres do not sink into them.</summary>
+	/// <summary>The jump, launch and strip tops sit low so that feet do not sink into them.</summary>
 	public const float StripTop = 2, PadTop = 2.8f;
 
 	public static Facets Make( PieceKind kind )
@@ -29,7 +29,7 @@ public static class PieceShapes
 			case PieceKind.JumpPad: Jump( shell, size ); break;
 			case PieceKind.LaunchPad: Launch( shell, size ); break;
 			case PieceKind.Rebound: Rebound( shell, size ); break;
-			default: Crate( shell, size ); break;
+			default: throw new ArgumentOutOfRangeException( nameof( kind ), kind, "Imported models have no drawn shape" );
 		}
 		return shell.Finish();
 	}
@@ -447,13 +447,6 @@ public static class PieceShapes
 			shell.Add( Kit.Lamp, level.At( foot[i], -top ), level.At( foot[j], -top ), level.At( tip[j], -size.z ), level.At( tip[i], -size.z ) );
 		}
 		shell.Add( Kit.Ivory, tip.Select( p => level.At( p, -size.z ) ).ToArray() );
-	}
-
-	/// <summary>Stand-in for the two imported models. Only offline tools look at it.</summary>
-	static void Crate( Shell shell, Vector3 size )
-	{
-		Box( shell, size, new Works { BayU = 500, BayV = 500, Margin = 3, Top = 3, Depth = 1 } );
-		shell.Add( Kit.Marine, Rect( size.x / 2, size.y / 2, -size.y / 2 ).Select( p => new Vector3( p.x, p.y, size.z ) ).ToArray() );
 	}
 
 	// ---- Previews ----

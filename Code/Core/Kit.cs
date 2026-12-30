@@ -13,7 +13,6 @@ public static class Kit
 	public static readonly Color32 Lamp = new( 255, 183, 53, 255 );
 	public static readonly Color32 Ivory = new( 245, 222, 179, 255 );
 	public static readonly Color32 Mint = new( 117, 255, 209, 255 );
-	public static readonly Color32 Slate = new( 86, 112, 125, 255 );
 
 	public static GameObject Child( GameObject parent, string name, Vector3 position, Rotation rotation )
 	{

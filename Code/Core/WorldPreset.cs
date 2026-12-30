@@ -7,7 +7,6 @@ public sealed class WorldPreset
 {
 	public string Key { get; init; }
 	public string Name { get; init; }
-	public string Line { get; init; }
 	/// <summary>Ground cells along each side.</summary>
 	public int Cells { get; init; } = 160;
 	public Func<float, float, float> Height { get; init; } = ( x, y ) => 0;

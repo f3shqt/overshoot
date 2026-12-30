@@ -31,11 +31,3 @@ hit a jump, miss the roof, try again.
 ## Working on it
 
 Make a branch, push it and open a pull request, so two people never overwrite each other.
-
-- `Docs/ENGINEERING.md`: how the game fits together
-- `Docs/INTERFACE.md`: rules for menus
-- `Docs/Movement-Sandbox-Art.md`: colours, sizes and style
-- `Docs/SOUNDS.md`: the sounds we need
-- `Tools/check.sh <name>` compiles the code, `Tools/logic.sh <name>` runs the offline checks (Git Bash on Windows; the checks also need the .NET 10 SDK)
-
-Music stays on your own computer. Never commit any.

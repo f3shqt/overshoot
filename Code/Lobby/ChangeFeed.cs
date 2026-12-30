@@ -11,7 +11,6 @@ public sealed class ChangeFeed
 	public int Revision { get; private set; }
 	/// <summary>False until a snapshot arrived, and again once a hole can only be filled by another.</summary>
 	public bool Synced { get; private set; }
-	public int Waiting => waiting.Count;
 	/// <summary>A later change is known to exist but the next one is not here.</summary>
 	public bool Missing => Synced && heard > Revision && !waiting.ContainsKey( Revision + 1 );
 

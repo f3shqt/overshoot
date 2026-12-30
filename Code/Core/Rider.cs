@@ -7,8 +7,7 @@ public sealed class Rider : Component
 	public PlayerController Controller => controller.IsValid() ? controller : controller = GetComponent<PlayerController>();
 	public RiderMove Move => GetComponent<RiderMove>();
 	public string DisplayName => Network.Owner?.DisplayName ?? "Player";
-	/// <summary>Local rider only. What the camera points at within reach, refreshed every frame.</summary>
-	public GameObject AimObject { get; private set; }
+	/// <summary>Local rider only. The part the camera points at within reach, refreshed every frame. 0 for none.</summary>
 	public int AimPiece { get; private set; }
 	public const float UseReach = 170;
 	PlayerController controller;
@@ -35,14 +34,12 @@ public sealed class Rider : Component
 		Controller.UseInputControls = walking;
 		Controller.UseLookControls = walking;
 		if ( !walking ) Controller.WishVelocity = Vector3.Zero;
-		AimObject = null;
 		AimPiece = 0;
 		var camera = Scene.Camera;
 		if ( !walking || !camera.IsValid() ) return;
 		var hit = Scene.Trace.Ray( camera.WorldPosition, camera.WorldPosition + camera.WorldRotation.Forward * UseReach )
 			.IgnoreGameObjectHierarchy( GameObject ).HitTriggers().Run();
 		if ( !hit.Hit || !hit.GameObject.IsValid() ) return;
-		AimObject = hit.GameObject;
 		AimPiece = CourseView.PieceOf( hit.GameObject );
 	}
 }

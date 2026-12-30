@@ -70,7 +70,7 @@ public sealed class PresenceView : Component
 		Preview( state, colour, there );
 		Hold( state, colour );
 		Brush( state, colour, there, mine );
-		Drone( state, colour, mine );
+		Drone( state, mine );
 		Pointer( state, colour, there, camera );
 		Flash( colour );
 	}
@@ -165,7 +165,7 @@ public sealed class PresenceView : Component
 			circle[i] = p.WithZ( ground.HeightAt( p ) + 3 );
 		}
 		float far = (middle - mine).Length;
-		ring.Draw( circle, colour.WithAlpha( .95f * there ), Width( far, 3 ), far );
+		ring.Draw( circle, colour.WithAlpha( .95f * there ), Width( far, 3 ) );
 	}
 
 	// ---- where they are and where they look
@@ -179,7 +179,7 @@ public sealed class PresenceView : Component
 		return 2 * distance * MathF.Tan( fov * MathF.PI / 360 ) / 1080;
 	}
 
-	void Drone( PresenceState state, Color colour, Vector3 mine )
+	void Drone( PresenceState state, Vector3 mine )
 	{
 		if ( !state.Overhead )
 		{
@@ -263,7 +263,7 @@ public sealed class PresenceView : Component
 		if ( !line ) { sight?.Hide(); return; }
 		sight ??= new( GameObject, "Sight line" );
 		float middle = ((eye + point) / 2 - mine).Length;
-		sight.Draw( new[] { eye, point }, colour.WithAlpha( .6f * there ), Width( middle, 3 ), middle, .22f );
+		sight.Draw( new[] { eye, point }, colour.WithAlpha( .6f * there ), Width( middle, 3 ), .22f );
 	}
 
 	static float Distance( Vector3 p, Vector3 a, Vector3 b )
