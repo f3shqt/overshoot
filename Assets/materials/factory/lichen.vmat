@@ -1,0 +1,12 @@
+Layer0
+{
+    shader "standard.vfx"
+    TextureColor "materials/default/default_mask.tga"
+    TextureAmbientOcclusion "materials/default/default_ao.tga"
+    TextureNormal "materials/default/default_normal.tga"
+    TextureRoughness "materials/default/default_rough.tga"
+    g_vColorTint "[0.590875 0.639016 0.414147 0.000000]"
+    g_flMetalness "0.000"
+    g_flRoughnessScaleFactor "0.85"
+    
+}

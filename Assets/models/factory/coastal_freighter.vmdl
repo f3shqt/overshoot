@@ -1,0 +1,74 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
+{
+	rootNode = {
+		_class = "RootNode"
+		children = [
+			{
+				_class = "MaterialGroupList"
+				children = [
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = [
+							{
+								from = "brass.vmat"
+								to = "materials/factory/brass.vmat"
+							},
+							{
+								from = "fire.vmat"
+								to = "materials/factory/fire.vmat"
+							},
+							{
+								from = "ivory.vmat"
+								to = "materials/factory/ivory.vmat"
+							},
+							{
+								from = "lamp.vmat"
+								to = "materials/factory/lamp.vmat"
+							},
+							{
+								from = "paint.vmat"
+								to = "materials/factory/paint.vmat"
+							},
+							{
+								from = "rust.vmat"
+								to = "materials/factory/rust.vmat"
+							},
+							{
+								from = "screen.vmat"
+								to = "materials/factory/screen.vmat"
+							},
+							{
+								from = "slate.vmat"
+								to = "materials/factory/slate.vmat"
+							},
+							{
+								from = "steel.vmat"
+								to = "materials/factory/steel.vmat"
+							},
+							{
+								from = "steel_dark.vmat"
+								to = "materials/factory/steel_dark.vmat"
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = [
+					{
+						_class = "RenderMeshFile"
+						node_name = "coastal_freighter"
+						filename = "models/factory/coastal_freighter.fbx"
+						import_rotation = [
+							0.0,
+							-90.0,
+							0.0,
+						]
+						import_scale = 0.01
+					},
+				]
+			},
+		]
+	}
+}

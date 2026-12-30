@@ -1,0 +1,38 @@
+{
+  "Title": "Overshoot",
+  "Type": "game",
+  "Org": "local",
+  "Ident": "overshoot",
+  "Tags": null,
+  "Schema": 1,
+  "HasAssets": true,
+  "AssetsPath": "",
+  "Resources": "models/factory/*.vmdl\nmaterials/factory/*.vmat\nsounds/factory/*.sound\nui/kit/*.png\nui/worlds/*.png",
+  "PublishUsedAssetsOnly": true,
+  "MenuResources": "*",
+  "HasCode": true,
+  "CodePath": "code",
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Metadata": {
+    "MaxPlayers": 4,
+    "MinPlayers": 1,
+    "TickRate": 50,
+    "GameNetworkType": "Multiplayer",
+    "MapSelect": "Unrestricted",
+    "MapList": [
+      "facepunch.flatgrass"
+    ],
+    "RankType": "None",
+    "PerMapRanking": false,
+    "LeaderboardType": "None",
+    "CsProjName": "",
+    "StartupScene": "scenes/overshoot.scene",
+    "RecommendedMinPlayers": 1,
+    "RecommendedMaxPlayers": 4
+  },
+  "IncludeSourceFiles": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  }
+}

@@ -1,0 +1,69 @@
+@import "Theme.scss";
+
+Hud {
+	position: absolute;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	font-family: Roboto;
+	font-size: 16px;
+	font-weight: 700;
+	color: $text;
+
+	.dot, .notice, .hint, SpeedReadout, SpeedReadout label, NameTags, .tag { pointer-events: none; }
+	.dot {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 6px;
+		height: 6px;
+		margin-left: -3px;
+		margin-top: -3px;
+		border-radius: 3px;
+		background-color: $text;
+		border: 1px solid $bg;
+	}
+	// Everything that stands over the world uses the hotbar's own backing, so it reads against sky and sand.
+	.notice, .hint {
+		position: absolute;
+		left: 50%;
+		transform: translateX(-50%);
+		padding: 8px 16px;
+		border-radius: 4px;
+		background-color: $plate;
+		white-space: pre;
+	}
+	.notice {
+		top: 32px;
+		transition: opacity .4s ease;
+		&.gone { opacity: 0; }
+	}
+	.hint { bottom: 152px; &.high { bottom: 176px; } }
+	SpeedReadout {
+		position: absolute;
+		bottom: 104px;
+		left: 50%;
+		transform: translateX(-50%);
+		height: 40px;
+		padding: 0 12px;
+		align-items: center;
+		gap: 12px;
+		border-radius: 4px;
+		background-color: $plate;
+		.speed { font-size: 28px; font-weight: 800; }
+		.peak { color: $muted; }
+	}
+	NameTags {
+		position: absolute;
+		width: 100%;
+		height: 100%;
+		.tag {
+			position: absolute;
+			transform: translate(-50%, -100%);
+			padding: 2px 8px;
+			border-radius: 4px;
+			background-color: $plate;
+			white-space: nowrap;
+		}
+	}
+}

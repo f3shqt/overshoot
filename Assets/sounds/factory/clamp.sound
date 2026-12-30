@@ -1,0 +1,19 @@
+{
+  "UI": false,
+  "Pitch": "0.87",
+  "Sounds": [
+    "sounds/factory/clamp.vsnd"
+  ],
+  "SelectionMode": "Random",
+  "Doppler": false,
+  "DistanceAttenuation": true,
+  "Distance": 480,
+  "AirAbsorption": true,
+  "ReverbEnabled": true,
+  "OcclusionEnabled": false,
+  "Decibels": 70,
+  "Volume": "0.72",
+  "__version": 2,
+  "MinDistance": 95,
+  "FalloffMode": "Physical"
+}

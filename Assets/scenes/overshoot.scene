@@ -1,0 +1,45 @@
+{
+  "__guid": "f1b1477e-2edf-4a35-b6e2-6f9e776a1322",
+  "GameObjects": [
+    {
+      "__guid": "7253e1d4-22ad-4040-a997-461793662f21",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Overshoot",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Overshoot.Bootstrap",
+          "__guid": "86679192-0f2f-458b-a7ba-cf4ca77e41d0",
+          "__enabled": true,
+          "Flags": 0
+        }
+      ],
+      "Children": []
+    }
+  ],
+  "SceneProperties": {
+    "NetworkInterpolation": true,
+    "PhysicsMode": "Physics3D",
+    "TimeScale": 1,
+    "WantsSystemScene": true,
+    "Metadata": {
+      "Title": "Overshoot",
+      "Description": "Build a line, carry the speed, overshoot the roof."
+    }
+  },
+  "ResourceVersion": 3,
+  "Title": "Overshoot",
+  "Description": "Build a line, carry the speed, overshoot the roof.",
+  "__references": [],
+  "__version": 3
+}

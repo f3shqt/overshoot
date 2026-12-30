@@ -1,0 +1,310 @@
+@using System
+@using System.Linq
+@using Sandbox
+@using Sandbox.UI
+@namespace Overshoot
+@inherits PanelComponent
+
+@* The question each page answers. See Docs/INTERFACE.md before adding a word.
+   Title      What do we play?
+   New world  Which place?
+   My worlds  Which save?
+   Pause      What did I stop for?
+   Controls   Which key? *@
+
+<root>
+	@if ( Shown )
+	{
+		<div class="veil @(S.Busy ? "loading" : S.AtTitle ? "" : "pause")">
+			<div class="rail @(S.Busy ? "" : page is Page.New or Page.Controls ? "wide" : page == Page.Saved ? "medium" : "")">
+				@if ( S.Busy )
+				{
+					<label class="heading">@(S.WorldName.Length > 0 ? S.WorldName : S.Status)</label>
+					@if ( S.WorldName.Length > 0 )
+					{
+						<label class="note">@S.Status</label>
+					}
+				}
+				else if ( page == Page.New )
+				{
+					<label class="heading">New world</label>
+					<div class="places">
+						@foreach ( var world in Worlds.All )
+						{
+							var key = world.Key;
+							<div class="place @(preset == key ? "chosen" : "")" @key="key" onclick=@( () => preset = key )>
+								<img src="@Picture( key )" />
+								<label>@world.Name</label>
+							</div>
+						}
+					</div>
+					<div class="choice">
+						@if ( preset.Length > 0 )
+						{
+							<div class="button primary" onclick=@( () => S.StartNew( preset, true ) )><label>Host for friends</label></div>
+							<div class="button" onclick=@( () => S.StartNew( preset, false ) )><label>Play solo</label></div>
+						}
+					</div>
+				}
+				else if ( page == Page.Saved )
+				{
+					<label class="heading">My worlds</label>
+					<div class="saves">
+						@foreach ( var save in S.Saves )
+						{
+							var slot = save;
+							bool open = picked == slot.Id, playable = slot.Usable && Worlds.Find( slot.Preset ) != null;
+							<div class="save @(open ? "chosen" : "")" @key="slot.Id">
+								<div class="line" onclick=@( () => Pick( slot ) )>
+									@if ( playable )
+									{
+										<img src="@Picture( slot.Preset )" />
+									}
+									else
+									{
+										<div class="blank"></div>
+									}
+									<div class="stack">
+										<label class="name">@slot.Name</label>
+										<label class="@(playable ? "when" : "wrong")">@(!slot.Usable ? slot.Problem : playable ? When( slot.Saved ) : "Not in this version of the game")</label>
+									</div>
+								</div>
+								@if ( open && renaming )
+								{
+									<div class="tools">
+										<TextEntry class="entry" Value=@newName OnTextEdited=@EditName onsubmit=@Rename MaxLength=@(WorldFile.MaxName) />
+										<div class="button primary" onclick=@Rename><label>Rename</label></div>
+										<div class="button" onclick=@( () => renaming = false )><label>Cancel</label></div>
+									</div>
+								}
+								else if ( open && deleting )
+								{
+									<div class="tools">
+										<div class="button danger" onclick=@Delete><label>@($"Delete {slot.Name}")</label></div>
+										<div class="button" onclick=@( () => deleting = false )><label>Keep</label></div>
+										<label class="note">You can't undo this</label>
+									</div>
+								}
+								else if ( open )
+								{
+									<div class="tools">
+										@if ( playable )
+										{
+											<div class="button primary" onclick=@( () => S.Load( slot, true ) )><label>Host for friends</label></div>
+											<div class="button" onclick=@( () => S.Load( slot, false ) )><label>Play solo</label></div>
+										}
+										@if ( slot.Usable )
+										{
+											<div class="button plain" onclick=@AskRename><label>Rename</label></div>
+											<div class="button plain" onclick=@Copy><label>Copy</label></div>
+										}
+										<div class="button plain" onclick=@( () => deleting = true )><label>Delete</label></div>
+									</div>
+								}
+							</div>
+						}
+					</div>
+				}
+				else if ( page == Page.Controls )
+				{
+					<label class="heading">Controls</label>
+					<div class="groups">
+						@foreach ( var (group, keys) in Keys )
+						{
+							<div class="group">
+								<label class="name">@group</label>
+								@foreach ( var (key, use) in keys )
+								{
+									<div class="binding"><label class="key">@key</label><label>@use</label></div>
+								}
+							</div>
+						}
+					</div>
+				}
+				else if ( S.AtTitle )
+				{
+					<label class="wordmark">OVERSHOOT</label>
+					@if ( S.Latest is { } latest )
+					{
+						<div class="row primary continue" onclick=@( () => S.Load( latest, false ) )>
+							<img src="@Picture( latest.Preset )" />
+							<div class="stack">
+								<label class="name">@($"Continue {latest.Name}")</label>
+								<label class="when">@When( latest.Saved )</label>
+							</div>
+						</div>
+					}
+					<div class="row @(S.Latest == null ? "primary" : "")" onclick=@( () => Go( Page.New ) )><label>New world</label></div>
+					@if ( S.Saves.Count > 0 )
+					{
+						<div class="row" onclick=@( () => Go( Page.Saved ) )><label>My worlds</label></div>
+					}
+					<div class="row" onclick=@( () => S.OpenFriends() )><label>Join a friend</label></div>
+					<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
+					@if ( !Application.IsEditor )
+					{
+						<div class="row" onclick=@Quit><label>Quit</label></div>
+					}
+				}
+				else if ( S.SaveFailed )
+				{
+					<label class="heading">@($"Couldn't save {S.WorldName}")</label>
+					<div class="row primary" onclick=@( () => S.Leave() )><label>Try again</label></div>
+					<div class="row danger" onclick=@( () => S.Leave( true ) )><label>Leave without saving</label></div>
+				}
+				else
+				{
+					<label class="heading">@S.WorldName</label>
+					@if ( People.Length > 0 )
+					{
+						<label class="note people">@People</label>
+					}
+					<div class="row primary" onclick=@( () => S.Resume() )><label>Resume</label></div>
+					@if ( S.CanInvite )
+					{
+						<div class="row" onclick=@( () => S.OpenFriends() )><label>Invite friends</label></div>
+					}
+					else if ( S.Host && !S.Online )
+					{
+						<div class="row @(S.Opening ? "waiting" : "")" onclick=@( () => S.OpenToFriends() )><label>@(S.Opening ? "Opening to friends…" : "Open to friends")</label></div>
+					}
+					<div class="row" onclick=@( () => Go( Page.Controls ) )><label>Controls</label></div>
+					<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
+					<div class="row" onclick=@( () => S.Leave() )><label>@(S.Host ? "Leave and save" : "Leave")</label></div>
+				}
+
+				@if ( Problem.Length > 0 )
+				{
+					<label class="problem">@Problem</label>
+				}
+				@if ( !S.Busy && !AtHome )
+				{
+					<div class="row back" onclick=@Back><label>Back</label></div>
+				}
+			</div>
+		</div>
+	}
+</root>
+
+@code
+{
+	enum Page { Home, New, Saved, Controls }
+
+	Page page;
+	string preset = "", picked = "", newName = "";
+	bool renaming, deleting;
+
+	static readonly (string Group, (string Key, string Use)[] Keys)[] Keys =
+	{
+		("Move", new[]
+		{
+			("WASD", "Move"), ("Space", "Jump"), ("Shift", "Run"), ("Ctrl", "Crouch"), ("E", "Drive, use boombox"),
+			("G", "Set run start"), ("T", "Restart run")
+		}),
+		("Build", new[]
+		{
+			("Tab", "All parts"), ("1–9", "Take a part"), ("Click", "Place"), ("Right click", "Cancel"), ("R", "Rotate"),
+			("B", "Move parts"), ("Shift drag", "Select a group"), ("C", "Copy"), ("X", "Remove"), ("Z", "Undo")
+		}),
+		("Overhead and buggy", new[]
+		{
+			("F", "Overhead, and back"), ("WASD", "Pan or drive"), ("Middle drag", "Turn the view"), ("Wheel", "Zoom"), ("Q", "Buggy camera")
+		})
+	};
+
+	Session S => Session.Current;
+	bool Shown => S.IsValid() && (S.AtTitle || S.Busy || S.MenuOpen);
+	bool Ready => Shown && !S.Busy;
+	/// <summary>Nothing left for Escape to close.</summary>
+	public bool AtHome => page == Page.Home && !(S.IsValid() && S.SaveFailed);
+
+	string Problem => S.Busy || S.SaveFailed ? "" : S.Status.Length > 0 ? S.Status : S.SaveTrouble && page == Page.Home ? "The last save didn't work. Trying again soon." : "";
+
+	string People
+	{
+		get
+		{
+			var names = S.Friends.Select( n => n.Length > 24 ? n[..24] : n ).ToArray();
+			return names.Length == 0 ? "" : "With " + (names.Length == 1 ? names[0] : string.Join( ", ", names[..^1] ) + " and " + names[^1]);
+		}
+	}
+
+	static string Picture( string key ) => $"/ui/worlds/{key}.png";
+
+	static string When( long ticks )
+	{
+		var time = new DateTime( ticks, DateTimeKind.Utc ).ToLocalTime();
+		int days = (DateTime.Now.Date - time.Date).Days;
+		return days == 0 ? time.ToString( "'Today' HH:mm" ) : days == 1 ? time.ToString( "'Yesterday' HH:mm" ) :
+			time.ToString( time.Year == DateTime.Now.Year ? "d MMMM" : "d MMMM yyyy" );
+	}
+
+	public void Opened()
+	{
+		page = Page.Home;
+		renaming = deleting = false;
+	}
+
+	void Go( Page target )
+	{
+		if ( !Ready ) return;
+		// What was picked stays picked, so coming back shows the same thing.
+		renaming = deleting = false;
+		page = target;
+	}
+
+	public void Back()
+	{
+		if ( !Ready ) return;
+		if ( S.SaveFailed ) S.KeepPlaying();
+		else if ( renaming || deleting ) renaming = deleting = false;
+		else if ( page != Page.Home ) Go( Page.Home );
+		else if ( !S.AtTitle ) S.Resume();
+	}
+
+	void Quit() { if ( Ready ) Game.ReturnToMenu(); }
+
+	Archive.Slot Picked => S.Saves.FirstOrDefault( s => s.Id == picked );
+
+	void Pick( Archive.Slot slot )
+	{
+		renaming = deleting = false;
+		picked = picked == slot.Id ? "" : slot.Id;
+	}
+
+	void AskRename()
+	{
+		newName = Picked?.Name ?? "";
+		renaming = true;
+	}
+
+	void EditName( string text ) => newName = text;
+
+	void Rename()
+	{
+		if ( Ready && renaming && Picked is { Usable: true } slot && !string.IsNullOrWhiteSpace( newName ) ) S.Rename( slot, newName );
+		renaming = false;
+	}
+
+	void Copy()
+	{
+		if ( Ready && Picked is { Usable: true } slot && S.Duplicate( slot ) is { } copy ) picked = copy.Id;
+	}
+
+	void Delete()
+	{
+		if ( Ready && deleting && Picked is { } slot ) S.Delete( slot );
+		deleting = false;
+		if ( S.Saves.Count == 0 ) page = Page.Home;
+	}
+
+	protected override int BuildHash()
+	{
+		if ( !Shown ) return 0;
+		var saves = new HashCode();
+		foreach ( var slot in S.Saves ) saves.Add( slot );
+		// The name being typed stays out of this, or the entry would be rebuilt under the caret.
+		return HashCode.Combine( HashCode.Combine( S.AtTitle, S.Busy, S.Status, S.WorldName, S.Online, S.Host, S.CanInvite, S.Opening ),
+			HashCode.Combine( S.SaveFailed, S.SaveTrouble, People, saves.ToHashCode() ), HashCode.Combine( page, preset, picked, renaming, deleting ) );
+	}
+}

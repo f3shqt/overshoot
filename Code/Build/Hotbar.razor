@@ -1,0 +1,37 @@
+@* What is in my hand, and what else can I reach? *@
+@using System
+@using System.Linq
+@using Sandbox
+@using Sandbox.UI
+@namespace Overshoot
+@inherits Panel
+
+<root class="@(B?.PaletteOpen == true || BuildView.Overhead ? "away" : "")">
+	@if ( B.IsValid() )
+	{
+		@for ( int i = 0; i < Builder.Slots; i++ )
+		{
+			var item = BuildItem.Find( B.Hotbar[i] );
+			<div class="slot @(B.SlotActive && B.Slot == i ? "active" : "") @(item == null ? "empty" : "")">
+				@if ( item != null )
+				{
+					<img src="@item.Image" />
+				}
+				<label>@(i + 1)</label>
+			</div>
+		}
+	}
+</root>
+
+@code
+{
+	Builder B => Builder.Current;
+
+	protected override int BuildHash()
+	{
+		if ( !B.IsValid() ) return 0;
+		int items = 0;
+		foreach ( var key in B.Hotbar ) items = HashCode.Combine( items, key );
+		return HashCode.Combine( items, B.Slot, B.SlotActive, B.PaletteOpen, BuildView.Overhead );
+	}
+}

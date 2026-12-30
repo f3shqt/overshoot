@@ -1,0 +1,109 @@
+@namespace Overshoot
+@using System
+@using System.Linq
+@using Sandbox
+@using Sandbox.UI
+@inherits Panel
+@* What is playing, and what do I want to hear instead? *@
+
+<root class="@(Open ? "open" : "")">
+	@if ( Open )
+	{
+		var radio = Radio.Current;
+		var now = radio.Playing;
+		bool going = now is { Paused: false };
+		var rows = radio.Rows;
+		var others = radio.Sharers;
+		bool empty = now == null && rows.Count == 0 && others.Length == 0;
+		bool several = now?.Multiple ?? rows.Count > 1;
+		<div class="sheet @(empty ? "empty" : "")">
+			<div class="head">
+				<label class="title">Boombox</label>
+				@if ( now?.Cabinets.Length > 1 ) { <label class="quiet">@($"{now.Cabinets.Length} speakers")</label> }
+			</div>
+
+			@if ( empty )
+			{
+				<label class="first">Put music files in the folder, then refresh</label>
+			}
+			else
+			{
+				<div class="now">
+					<div class="line">
+						<label class="track-name @(now == null ? "quiet" : "")">@(now?.Title ?? "Nothing playing")</label>
+						<label class="from">@radio.From</label>
+					</div>
+					<div class="controls">
+						<div class="push play @(now == null && rows.Count == 0 ? "disabled" : "")" onclick=@( () => radio.PlayPause() )>
+							<i>@(going ? "pause" : "play_arrow")</i><label>@(going ? "Pause" : "Play")</label>
+						</div>
+						@if ( several )
+						{
+							<div class="push @(now == null ? "disabled" : "")" onclick=@( () => radio.Skip() )><i>skip_next</i><label>Skip</label></div>
+							<div class="push @(radio.Shuffle ? "on" : "")" onclick=@( () => radio.ToggleShuffle() )><i>shuffle</i><label>Shuffle</label></div>
+						}
+						<div class="push @(now == null ? "disabled" : "")" onclick=@( () => radio.Stop() )><i>stop</i><label>Stop</label></div>
+					</div>
+				</div>
+
+				<div class="volume">
+					<label class="quiet">Your volume</label>
+					<VolumeBar class="bar" />
+				</div>
+
+				@if ( others.Length > 0 )
+				{
+					<div class="filters">
+						<div class="push tab @(radio.Filter < 0 ? "on" : "")" onclick=@( () => radio.ShowOnly( -1 ) )><label>Everyone</label></div>
+						<div class="push tab @(radio.Filter == radio.Slot ? "on" : "")" onclick=@( () => radio.ShowOnly( radio.Slot ) )><label>You</label></div>
+						@foreach ( var friend in others )
+						{
+							<div class="push tab friend @(radio.Filter == friend.Slot ? "on" : "")" @key="friend.Slot" onclick=@( () => radio.ShowOnly( friend.Slot ) )><label>@friend.Name</label></div>
+						}
+						<label class="count">@(rows.Count == 1 ? "1 track" : $"{rows.Count} tracks")</label>
+					</div>
+				}
+
+				@if ( rows.Count == 0 ) { <label class="none">Put music files in the folder, then refresh</label> }
+				<VirtualList class="tracks" Items=@rows ItemHeight=@(40f)>
+					<Item Context="item">
+						@if ( item is RadioRow row )
+						{
+							<div class="track @(row.Current ? "current" : "")" onclick=@( () => Radio.Current?.Select( row ) )>
+								<label class="track-name">@row.Track.Title</label>
+								<label class="owner">@row.Owner</label>
+							</div>
+						}
+					</Item>
+				</VirtualList>
+			}
+
+			@* Under the list, so nothing above moves away from the mouse when it appears. *@
+			@if ( radio.Status.Length > 0 ) { <label class="status">@radio.Status</label> }
+
+			<div class="foot">
+				@if ( radio.CanShare )
+				{
+					<div class="push @(radio.Sharing ? "on" : "")" onclick=@( () => radio.ToggleShare() )><label>@(radio.Sharing ? "Library shared" : "Share my library")</label></div>
+				}
+				@if ( radio.CanUnlink || radio.CanLink )
+				{
+					<div class="push" onclick=@( () => radio.LinkSpeakers() )><label>@(radio.CanUnlink ? "Unlink" : "Link")</label></div>
+				}
+				@if ( radio.CanShare || radio.CanUnlink || radio.CanLink )
+				{
+					<div class="space"></div>
+				}
+				<div class="push @(empty ? "main" : "")" onclick=@( () => radio.OpenFolder() )><label>@(radio.CanOpenFolder ? "Open folder" : "Copy folder path")</label></div>
+				<div class="push" onclick=@( () => radio.Refresh() )><label>Refresh</label></div>
+			</div>
+		</div>
+	}
+</root>
+
+@code
+{
+	static bool Open => Radio.Current.IsValid() && Radio.Current.PanelOpen;
+
+	protected override int BuildHash() => HashCode.Combine( Open, Radio.Current?.Revision ?? 0 );
+}

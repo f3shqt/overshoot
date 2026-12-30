@@ -1,0 +1,19 @@
+{
+  "UI": false,
+  "Pitch": "0.78",
+  "Sounds": [
+    "sounds/factory/switch.vsnd"
+  ],
+  "SelectionMode": "Random",
+  "Doppler": false,
+  "DistanceAttenuation": true,
+  "Distance": 260,
+  "AirAbsorption": true,
+  "ReverbEnabled": true,
+  "OcclusionEnabled": false,
+  "Decibels": 70,
+  "Volume": "0.4",
+  "__version": 2,
+  "MinDistance": 72,
+  "FalloffMode": "Physical"
+}

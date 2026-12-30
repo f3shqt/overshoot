@@ -1,0 +1,33 @@
+# Editor files
+.vs/*
+.vscode/*
+*.csproj
+obj
+bin
+Properties/*
+code/Properties/*
+*launchSettings.json
+*.sln
+*.slnx
+*idea
+
+# Asset files
+.sbox/*
+*.generated.*
+*.*_c
+!*.shader_c
+*.los
+*.vpk
+
+# Exported / standalone games
+Exports/
+
+# Stays on this computer
+Docs/private/
+Docs/Movement-Sandbox-Prompt.md
+__pycache__/
+*.mp3
+*.ogg
+*.flac
+*.m4a
+*.env

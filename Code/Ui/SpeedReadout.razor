@@ -1,0 +1,40 @@
+@using System
+@using Sandbox
+@using Sandbox.UI
+@namespace Overshoot
+@inherits Panel
+
+<root>
+	<label class="speed">@Speed</label>
+	@if ( Peak > 0 )
+	{
+		<label class="peak">@($"Peak {Peak}")</label>
+	}
+</root>
+
+@code
+{
+	// Its own panel, so that a changing number never rebuilds the hotbar, the palette or a list under the mouse.
+	int Speed, Peak;
+	RealTimeUntil next;
+
+	void Read()
+	{
+		if ( !next ) return;
+		// Twenty readings a second are easier to read than one per frame.
+		next = .05f;
+		var rider = Session.Current?.Local;
+		if ( !rider.IsValid() ) return;
+		var buggy = rider.Vehicle;
+		Speed = (int)MathF.Round( buggy.IsValid() ? buggy.Velocity.WithZ( 0 ).Length : rider.Move?.Speed ?? 0 );
+		Peak = buggy.IsValid() ? 0 : (int)MathF.Round( rider.Move?.Peak ?? 0 );
+		// A peak you are at right now is the same number twice.
+		if ( Peak <= Speed ) Peak = 0;
+	}
+
+	protected override int BuildHash()
+	{
+		Read();
+		return HashCode.Combine( Speed, Peak );
+	}
+}
