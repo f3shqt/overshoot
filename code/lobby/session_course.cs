@@ -46,11 +46,12 @@ public sealed partial class Session
 	}
 
 	/// <summary>World boxes of riders. A change may not bury any of them.</summary>
-	public IEnumerable<BBox> Bodies()
-	{
-		foreach ( var rider in Scene.GetAll<Rider>() )
-			if ( rider.Controller.IsValid() ) yield return rider.Body;
-	}
+	public IEnumerable<BBox> Bodies() => BodiesOf( Scene.GetAll<Rider>() );
+
+	public IEnumerable<BBox> FriendBodies() => BodiesOf( Scene.GetAll<Rider>().Where( rider => rider != Local ) );
+
+	static IEnumerable<BBox> BodiesOf( IEnumerable<Rider> riders ) =>
+		riders.Where( rider => rider.StockController.IsValid() ).Select( rider => rider.Body );
 
 	// ---- Host side of joining
 

@@ -42,7 +42,7 @@ internal static class Cloudworks
 	{
 		var (isle, d) = Nearest( x, y );
 		// Level in the middle, with a low broken rim that never stands in a take-off.
-		float rim = Shape.Ease( -330, -120, d ) * MathF.Max( 0, Shape.Noise( x / 300, y / 300, 53 ) ) * 46;
+		float rim = Easing.SmoothStep( -330, -120, d ) * MathF.Max( 0, Shape.Noise( x / 300, y / 300, 53 ) ) * 46;
 		bool lane = MathF.Abs( y + 700 ) < 420 && x is > -3200 and < 2900 || MathF.Abs( x - 1950 ) < 420 && y is > -1500 and < 3200 || isle == Drop;
 		return isle.Z + (lane ? 0 : rim);
 	}

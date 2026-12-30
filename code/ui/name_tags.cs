@@ -20,14 +20,14 @@ public sealed class NameTags : Panel
 		}
 		foreach ( var rider in session.Scene.GetAll<Rider>() )
 		{
-			if ( rider == session.Local || !rider.Controller.IsValid() ) continue;
+			if ( rider == session.Local || !rider.StockController.IsValid() ) continue;
 			if ( !tags.TryGetValue( rider, out var tag ) )
 			{
 				tags[rider] = tag = new Label();
 				tag.AddClass( "tag" );
 				AddChild( tag );
 			}
-			var head = rider.WorldPosition + Vector3.Up * (rider.Controller.CurrentHeight + 14);
+			var head = rider.WorldPosition + Vector3.Up * (rider.StockController.CurrentHeight + 14);
 			var toward = head - camera.WorldPosition;
 			float ahead = Vector3.Dot( toward, camera.WorldRotation.Forward ), distance = toward.Length;
 			bool visible = ahead > 8 && distance < Far;

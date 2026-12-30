@@ -25,8 +25,8 @@
 		next = .05f;
 		var rider = Session.Current?.Local;
 		if ( !rider.IsValid() ) return;
-		Speed = (int)MathF.Round( rider.Move?.Speed ?? 0 );
-		Peak = (int)MathF.Round( rider.Move?.Peak ?? 0 );
+		Speed = (int)MathF.Round( rider.Movement?.Speed ?? 0 );
+		Peak = (int)MathF.Round( rider.Movement?.Peak ?? 0 );
 		// A peak you are at right now is the same number twice.
 		if ( Peak <= Speed ) Peak = 0;
 	}

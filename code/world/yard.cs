@@ -13,7 +13,7 @@ internal static class Yard
 	{
 		float d = Coast( x, y );
 		if ( d < -1250 ) return 0;
-		float dunes = Shape.Ease( -1250, -900, d ) * Shape.Ease( -330, -620, d ) * MathF.Max( 0, 34 + 62 * Shape.Noise( x / 430, y / 430, 23 ) );
+		float dunes = Easing.SmoothStep( -1250, -900, d ) * Easing.SmoothStep( -330, -620, d ) * MathF.Max( 0, 34 + 62 * Shape.Noise( x / 430, y / 430, 23 ) );
 		return Shape.Shore( d, dunes, Water, 420 );
 	}
 

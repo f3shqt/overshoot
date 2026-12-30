@@ -246,54 +246,20 @@ public sealed partial class Session : Component, Component.INetworkListener
 	{
 		using var scope = Scene.Push();
 		var go = new GameObject( true, $"Rider {slot + 1}" ) { NetworkMode = NetworkMode.Never };
-		go.WorldPosition = SpawnPoint( slot );
+		go.WorldPosition = SpawnSearch.Find( Course, slot, feet => StandingRoom.IsFreeOfRidersAndScenery( Scene, feet, Bodies() ) );
 		go.Tags.Add( "player" );
-		var controller = go.AddComponent<PlayerController>();
-		controller.ThirdPerson = false;
-		controller.ToggleCameraModeButton = "";
-		controller.EyeAngles = new Angles( 0, Course.Preset.SpawnYaw, 0 );
+		var stockController = go.AddComponent<PlayerController>();
+		stockController.ThirdPerson = false;
+		stockController.ToggleCameraModeButton = "";
+		stockController.EyeAngles = new Angles( 0, Course.Preset.SpawnYaw, 0 );
 		var rider = go.AddComponent<Rider>();
 		rider.Slot = slot;
-		go.AddComponent<RiderMove>();
+		go.AddComponent<RiderMovement>();
 		go.AddComponent<RiderRadio>();
 		go.AddComponent<RiderPresence>();
 		if ( Online && !Share( go, owner ?? Connection.Local ) ) { go.Destroy(); return false; }
 		Bind( rider );
 		return true;
-	}
-
-	/// <summary>Host only. A free place to stand near a slot's own start. Works from the records, so it is right
-	/// before the colliders exist.</summary>
-	public Vector3 SpawnPoint( int slot )
-	{
-		var first = Course.Preset.SpawnFor( slot );
-		var ground = Course.Ground;
-		for ( int i = 0; i < 80; i++ )
-		{
-			// Rings of eight, further out each time.
-			var foot = first + (i == 0 ? Vector3.Zero : Rotation.FromYaw( i * 45 ) * Vector3.Forward * (60 * ((i + 7) / 8)));
-			if ( i > 0 && !ground.Solid( foot ) ) continue;
-			if ( ground.Solid( foot ) )
-			{
-				float floor = ground.HeightAt( foot ) + 1;
-				if ( i > 0 || floor > foot.z ) foot.z = floor;
-			}
-			if ( Free( foot ) ) return foot;
-		}
-		// Built solid all around. Stand on top of it.
-		var column = new BBox( first + new Vector3( -20, -20, -200 ), first + new Vector3( 20, 20, 20000 ) );
-		return first.WithZ( Course.Near( column ).Select( p => Course.BoundsOf( p.Id ).Maxs.z + 2 ).Append( first.z ).Max() );
-	}
-
-	bool Free( Vector3 foot )
-	{
-		var body = new BBox( foot + new Vector3( -20, -20, 1 ), foot + new Vector3( 20, 20, 76 ) );
-		if ( Course.Near( body ).Any( p => !p.Info.Pad && Solids.Overlap( p, body ) ) ) return false;
-		if ( Bodies().Any( b => Solids.Touch( b, body ) ) ) return false;
-		// Trees and rocks only exist as colliders. Start above the feet so a slope does not count.
-		var middle = foot + Vector3.Up * 48;
-		var hit = Scene.Trace.Box( new Vector3( 36, 36, 54 ), middle, middle + Vector3.Up ).WithoutTags( "player", "trigger" ).Run();
-		return !hit.Hit && !hit.StartedSolid;
 	}
 
 	internal void Bind( Rider rider )
@@ -379,7 +345,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 			hostPending = false;
 			HostReady();
 		}
-		if ( AtTitle || !Local.IsValid() || !Local.Controller.Body.IsValid() ) return false;
+		if ( AtTitle || !Local.IsValid() || !Local.StockController.Body.IsValid() ) return false;
 		EnterPlay();
 		return true;
 	}

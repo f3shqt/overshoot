@@ -153,7 +153,7 @@ internal sealed class GroundMesh
 				// Always measured from the inside end, so both triangles on an edge cut it at the same spot.
 				var (from, to) = here ? (p, q) : (q, p);
 				float t = from.M[coat] / (from.M[coat] - to.M[coat]);
-				var cut = (Vector3.Lerp( from.P, to.P, t ), from.M.Select( ( m, k ) => Shape.Mix( m, to.M[k], t ) ).ToArray());
+				var cut = (Vector3.Lerp( from.P, to.P, t ), from.M.Select( ( m, k ) => Easing.Mix( m, to.M[k], t ) ).ToArray());
 				kept.Add( cut );
 				rest.Add( cut );
 			}

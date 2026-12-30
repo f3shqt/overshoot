@@ -3,6 +3,8 @@ namespace Overshoot;
 /// <summary>Convex overlap and containment for placement. No scene access.</summary>
 public static class Solids
 {
+	public const float TouchSkin = .6f;
+
 	public static Vector3[] World( Vector3[] hull, Transform pose )
 	{
 		var result = new Vector3[hull.Length];
@@ -63,7 +65,7 @@ public static class Solids
 	}
 
 	/// <summary>True when two convex hulls share more than <paramref name="skin"/> of depth. Touching faces do not count.</summary>
-	public static bool Overlap( Vector3[] a, Vector3[] b, float skin = .6f )
+	public static bool Overlap( Vector3[] a, Vector3[] b, float skin = TouchSkin )
 	{
 		bool Apart( Vector3 axis )
 		{
@@ -85,7 +87,7 @@ public static class Solids
 		return true;
 	}
 
-	public static bool Overlap( Piece a, Piece b, float skin = .6f )
+	public static bool Overlap( Piece a, Piece b, float skin = TouchSkin )
 	{
 		if ( !Touch( Bounds( a ), Bounds( b ), -skin ) ) return false;
 		foreach ( var p in a.Info.Hulls )
@@ -97,7 +99,7 @@ public static class Solids
 		return false;
 	}
 
-	public static bool Overlap( Piece a, BBox box, float skin = .6f )
+	public static bool Overlap( Piece a, BBox box, float skin = TouchSkin )
 	{
 		if ( !Touch( Bounds( a ), box, -skin ) ) return false;
 		var corners = box.Corners.ToArray();

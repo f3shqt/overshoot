@@ -21,7 +21,7 @@ internal static class Spillway
 
 	static float Coast( float x, float y ) => Shape.Box( x, y, 6950, 6300, 900 ) + 60 * Shape.Noise( x / 1100, y / 1100, 41 );
 
-	static float RidgeZ( float x ) => Shape.Mix( RidgeTop, Basin + 20, Math.Clamp( (x - RidgeX) / (RidgeEnd - RidgeX), 0, 1 ) );
+	static float RidgeZ( float x ) => Easing.Mix( RidgeTop, Basin + 20, Math.Clamp( (x - RidgeX) / (RidgeEnd - RidgeX), 0, 1 ) );
 
 	static float Terrace( float x, float y )
 	{
@@ -42,12 +42,12 @@ internal static class Spillway
 		float d = Coast( x, y );
 		float h = Terrace( x, y );
 		// Green hills close the north side.
-		h += Shape.Ease( 3700, 5300, y ) * (260 + 240 * Shape.Noise( x / 1100, y / 900, 43 ));
+		h += Easing.SmoothStep( 3700, 5300, y ) * (260 + 240 * Shape.Noise( x / 1100, y / 900, 43 ));
 		if ( y > 1000 && x > RidgeX - 400 )
 		{
 			float beside = MathF.Abs( y - RidgeY ), end = MathF.Max( 0, MathF.Max( RidgeX - x, x - RidgeEnd ) );
 			float off = Shape.Length( MathF.Max( 0, beside - 330 ), end );
-			if ( x >= RidgeX - 30 ) h = MathF.Max( h, Shape.Mix( RidgeZ( x ), h, Shape.Ease( 0, 330, off ) ) );
+			if ( x >= RidgeX - 30 ) h = MathF.Max( h, Easing.Mix( RidgeZ( x ), h, Easing.SmoothStep( 0, 330, off ) ) );
 			if ( x >= RidgeX - 30 && beside < 330 ) h = RidgeZ( x );
 		}
 		if ( x < RidgeX - 30 ) h = Bench.Grade( h, x, y, 260, 330 );
@@ -57,10 +57,10 @@ internal static class Spillway
 		{
 			// Curved sides: flat floor, then a wall that steepens like a half pipe.
 			float t = Math.Clamp( (off2 - ChannelHalf) / 330, 0, 1 );
-			h = Shape.Mix( z, h, t * t * (1.6f - .6f * t) );
+			h = Easing.Mix( z, h, t * t * (1.6f - .6f * t) );
 		}
 		// The quay: a straight drop into the sea.
-		if ( d > 0 ) h = d < 120 ? Shape.Mix( h, Water - 40, d / 120 ) : Water - 40 - (d - 120) * .6f;
+		if ( d > 0 ) h = d < 120 ? Easing.Mix( h, Water - 40, d / 120 ) : Water - 40 - (d - 120) * .6f;
 		return h;
 	}
 
@@ -69,10 +69,10 @@ internal static class Spillway
 
 	static Color32 Concrete( Vector3 p, Vector3 n )
 	{
-		if ( n.z < .8f ) return Paint.Of( Vector3.Lerp( new( 110, 130, 140 ), new( 72, 92, 106 ), Shape.Ease( .8f, .4f, n.z ) ) );
+		if ( n.z < .8f ) return Paint.Of( Vector3.Lerp( new( 110, 130, 140 ), new( 72, 92, 106 ), Easing.SmoothStep( .8f, .4f, n.z ) ) );
 		bool green = p.y > 3650 + 260 * Shape.Noise( p.x / 700, 3, 44 ) || Shape.Noise( p.x / 1300, p.y / 1300, 45 ) > .34f && MathF.Abs( p.y ) > 1500;
 		if ( green || Coast( p.x, p.y ) > -520 && Coast( p.x, p.y ) < -160 ) return Paint.Meadow( p, n );
-		return n.z < .985f ? new Color32( 132, 142, 142, 255 ) : Paint.Slabs( p, Paint.Of( Vector3.Lerp( new( 116, 132, 138 ), new( 168, 158, 134 ), Shape.Ease( 100, 850, p.z ) ) ), 600 );
+		return n.z < .985f ? new Color32( 132, 142, 142, 255 ) : Paint.Slabs( p, Paint.Of( Vector3.Lerp( new( 116, 132, 138 ), new( 168, 158, 134 ), Easing.SmoothStep( 100, 850, p.z ) ) ), 600 );
 	}
 
 	const float SpawnX = -4900;

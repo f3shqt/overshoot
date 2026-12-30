@@ -25,26 +25,26 @@ internal static class Breakwater
 	static float Height( float x, float y )
 	{
 		float d = Coast( x, y );
-		float inland = Shape.Ease( -500, -2300, d );
+		float inland = Easing.SmoothStep( -500, -2300, d );
 		float h = 20 + inland * (60 + 110 * Shape.Noise( x / 1500, y / 1500, 33 ) + 40 * Shape.Noise( x / 620, y / 620, 34 ));
 		h += 640 * Shape.Hill( x - 700, y + 4700, 2600, 1300 ) + 520 * Shape.Hill( x + 3900, y + 4300, 1500, 1300 ) + 560 * Shape.Hill( x - 2900, y + 200, 1500, 1500 );
 		// The headland is sheer towards the beach and the sea, gentle on the road side.
 		float mesa = Shape.Box( x - 3130, y - 3560, 1500, 900, 380 );
-		float sheer = MathF.Max( Shape.Ease( 2300, 1700, x ), Shape.Ease( 3900, 4400, y ) );
-		h = Shape.Mix( LipZ, h, Shape.Ease( 0, Shape.Mix( 1500, 190, sheer ), mesa ) );
+		float sheer = MathF.Max( Easing.SmoothStep( 2300, 1700, x ), Easing.SmoothStep( 3900, 4400, y ) );
+		h = Easing.Mix( LipZ, h, Easing.SmoothStep( 0, Easing.Mix( 1500, 190, sheer ), mesa ) );
 		// The beach: level, wide and empty.
 		float sand = Shape.Box( x - Beach.x, y - Beach.y, 2150, 900, 500 );
-		if ( x < LipX - 40 ) h = Shape.Mix( 6 - 22 * Shape.Ease( 3600, 4600, y ), h, Shape.Ease( 0, 620, sand ) );
+		if ( x < LipX - 40 ) h = Easing.Mix( 6 - 22 * Easing.SmoothStep( 3600, 4600, y ), h, Easing.SmoothStep( 0, 620, sand ) );
 		float bowl = Shape.Length( x - Bowl.x, y - Bowl.y );
-		h = Shape.Mix( h, 105, Shape.Ease( 1750, 1100, bowl ) );
-		if ( bowl < 1050 ) h -= 150 * Shape.Ease( 960, 260, bowl ) - 26 * Shape.Ease( 1050, 960, bowl ) * Shape.Ease( 700, 900, bowl );
-		h = Shape.Mix( 70, h, Shape.Ease( 0, 420, Shape.Box( x - Meadow.x, y - Meadow.y, 1020, 1020, 250 ) ) );
+		h = Easing.Mix( h, 105, Easing.SmoothStep( 1750, 1100, bowl ) );
+		if ( bowl < 1050 ) h -= 150 * Easing.SmoothStep( 960, 260, bowl ) - 26 * Easing.SmoothStep( 1050, 960, bowl ) * Easing.SmoothStep( 700, 900, bowl );
+		h = Easing.Mix( 70, h, Easing.SmoothStep( 0, 420, Shape.Box( x - Meadow.x, y - Meadow.y, 1020, 1020, 250 ) ) );
 		h = Shape.Shore( d, h, Water, 380 );
 		if ( d > -200 ) return h;
 		h = Road.Grade( h, x, y, Half + 60, 520 );
 		h = Spur.Grade( h, x, y, Half + 60, 420 );
 		// The spur ends at the lip. Keep its shoulder from spilling over the edge.
-		if ( x < LipX - 40 && y > 2700 ) h = MathF.Min( h, Shape.Mix( LipZ, 6, Shape.Ease( LipX - 40, LipX - 240, x ) ) );
+		if ( x < LipX - 40 && y > 2700 ) h = MathF.Min( h, Easing.Mix( LipZ, 6, Easing.SmoothStep( LipX - 40, LipX - 240, x ) ) );
 		return h;
 	}
 

@@ -103,8 +103,7 @@ public static class BankedTurn
 	{
 		float angle = along * MathF.PI / 2;
 		float r = Inner + (Outer - Inner) * across;
-		float ease = Math.Clamp( MathF.Min( along, 1 - along ) * 2, 0, 1 );
-		ease = ease * ease * (3 - 2 * ease);
+		float ease = Easing.SmoothStep( MathF.Min( along, 1 - along ) * 2 );
 		return new( -200 + r * MathF.Sin( angle ), 200 - r * MathF.Cos( angle ), Height * ease * MathF.Pow( across, 1.6f ) );
 	}
 

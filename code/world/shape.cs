@@ -3,13 +3,6 @@ namespace Overshoot;
 /// <summary>Deterministic maths for the world presets. Every machine has to build the same ground from the same code.</summary>
 internal static class Shape
 {
-	public static float Ease( float low, float high, float value )
-	{
-		float t = Math.Clamp( (value - low) / (high - low), 0, 1 );
-		return t * t * (3 - 2 * t);
-	}
-
-	public static float Mix( float a, float b, float t ) => a + (b - a) * t;
 	public static float Length( float x, float y ) => MathF.Sqrt( x * x + y * y );
 
 	public static uint Hash( int x, int y, int seed )
@@ -30,11 +23,11 @@ internal static class Shape
 	{
 		int i = (int)MathF.Floor( x ), j = (int)MathF.Floor( y );
 		float u = x - i, v = y - j;
-		u = u * u * (3 - 2 * u);
-		v = v * v * (3 - 2 * v);
-		float a = Mix( Roll( i, j, seed ), Roll( i + 1, j, seed ), u );
-		float b = Mix( Roll( i, j + 1, seed ), Roll( i + 1, j + 1, seed ), u );
-		return Mix( a, b, v ) * 2 - 1;
+		u = Easing.SmoothStep( u );
+		v = Easing.SmoothStep( v );
+		float a = Easing.Mix( Roll( i, j, seed ), Roll( i + 1, j, seed ), u );
+		float b = Easing.Mix( Roll( i, j + 1, seed ), Roll( i + 1, j + 1, seed ), u );
+		return Easing.Mix( a, b, v ) * 2 - 1;
 	}
 
 	/// <summary>Signed distance to a rounded rectangle, negative inside.</summary>
@@ -54,7 +47,7 @@ internal static class Shape
 	/// <summary>Beach and sea bed. Distance is from the waterline, negative inland. Ends well under every KillZ.</summary>
 	public static float Shore( float distance, float inland, float water, float beach )
 	{
-		if ( distance < 0 ) return Mix( inland, water, Ease( -beach, 0, distance ) * .55f + Math.Clamp( distance / beach + 1, 0, 1 ) * .45f );
+		if ( distance < 0 ) return Easing.Mix( inland, water, Easing.SmoothStep( -beach, 0, distance ) * .55f + Math.Clamp( distance / beach + 1, 0, 1 ) * .45f );
 		return distance < 350 ? water - distance * .2f : water - 70 - (distance - 350) * .55f;
 	}
 }
@@ -84,7 +77,7 @@ internal sealed class Trail
 	readonly (float X0, float Y0, float X1, float Y1)[] boxes;
 	public float Length => along[^1];
 
-	/// <summary>Soften spreads each corner out, so a bend has one wide radius that a fast runner can hold.</summary>
+	/// <summary>Soften spreads each corner out, so a bend has one wide radius that a fast rider can hold.</summary>
 	public Trail( bool closed, int soften, params Vector3[] knots )
 	{
 		int n = knots.Length, spans = closed ? n : n - 1;
@@ -99,7 +92,7 @@ internal sealed class Trail
 				float t = i / (float)steps, t2 = t * t, t3 = t2 * t;
 				var p = (b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t2 + (b * 3 - a - c * 3 + d) * t3) * .5f;
 				// Height eases straight between knots, so a road never dips before it climbs.
-				list.Add( p.WithZ( Shape.Mix( b.z, c.z, t * .7f + Shape.Ease( 0, 1, t ) * .3f ) ) );
+				list.Add( p.WithZ( Easing.Mix( b.z, c.z, t * .7f + Easing.SmoothStep( t ) * .3f ) ) );
 			}
 		}
 		points = list.ToArray();
@@ -142,8 +135,8 @@ internal sealed class Trail
 				float ex = ax + dx * t - x, ey = ay + dy * t - y, d = ex * ex + ey * ey;
 				if ( d >= best ) continue;
 				best = d;
-				z = Shape.Mix( points[i].z, points[i + 1].z, t );
-				at = Shape.Mix( along[i], along[i + 1], t );
+				z = Easing.Mix( points[i].z, points[i + 1].z, t );
+				at = Easing.Mix( along[i], along[i + 1], t );
 			}
 		}
 		return (MathF.Sqrt( best ), z, at);
@@ -163,6 +156,6 @@ internal sealed class Trail
 	public float Grade( float ground, float x, float y, float half, float shoulder )
 	{
 		var (distance, z, _) = Nearest( x, y );
-		return distance > half + shoulder ? ground : Shape.Mix( z, ground, Shape.Ease( half, half + shoulder, distance ) );
+		return distance > half + shoulder ? ground : Easing.Mix( z, ground, Easing.SmoothStep( half, half + shoulder, distance ) );
 	}
 }

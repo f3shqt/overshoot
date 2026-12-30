@@ -8,11 +8,7 @@ public static class Grading
 	public const float MinRadius = 100, MaxRadius = 600, Beat = .15f;
 	const float Speed = 14;
 
-	public static float Falloff( float distance, float radius )
-	{
-		float t = Math.Clamp( 1 - distance / radius, 0, 1 );
-		return t * t * (3 - 2 * t);
-	}
+	static float Falloff( float distance, float radius ) => Easing.SmoothStep( 1 - distance / radius );
 
 	public static GroundEdit[] Brush( Course course, GroundTool tool, Vector3 centre, float radius, float level, IReadOnlyList<BBox> bodies = null )
 	{

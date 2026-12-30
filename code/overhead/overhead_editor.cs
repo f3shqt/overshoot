@@ -71,7 +71,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( active || !session.IsValid() || !session.Control || !session.Local.IsValid() || !session.Camera.IsValid() ) return;
 		waiting = false;
 		var rider = session.Local;
-		if ( !rider.Controller.IsOnGround )
+		if ( !rider.StockController.IsOnGround )
 		{
 			// Most jumps are over in a moment. Anyone still falling after that is told why nothing happened.
 			waiting = true;
@@ -83,9 +83,9 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( blend <= 0 ) Borrow( session.Camera );
 		var from = session.Camera.WorldTransform;
 		var aim = Aiming.Cast( course, from.Position, from.Rotation.Forward, 3000, p => p.Info.Structure );
-		var flat = Rotation.FromYaw( rider.Controller.EyeAngles.yaw ).Forward;
+		var flat = Rotation.FromYaw( rider.StockController.EyeAngles.yaw ).Forward;
 		var focus = aim.Hit ? aim.Point : rider.WorldPosition + flat * 500;
-		goal = new OverheadLens( focus, rider.Controller.EyeAngles.yaw, lastPitch, lastDistance ).Within( course.Ground.Extent );
+		goal = new OverheadLens( focus, rider.StockController.EyeAngles.yaw, lastPitch, lastDistance ).Within( course.Ground.Extent );
 		now = goal;
 		rate = Quick;
 		lift = 0;
@@ -185,25 +185,18 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	{
 		var session = Session.Current;
 		if ( Spot() is not Vector3 feet ) { session.Notify( "No room to stand there" ); return; }
-		session.Local.Move?.Place( feet, now.Yaw );
+		session.Local.Movement?.Place( feet, now.Yaw );
 		Leave();
 	}
 
 	Vector3? Spot()
 	{
 		var aim = Under();
-		return aim.Hit ? Landing.Find( course, aim.Point, Empty ) : null;
+		return aim.Hit ? Landing.Find( course, aim.Point, IsFreeInScene ) : null;
 	}
 
-	/// <summary>Rocks, trees and friends are only in the scene.</summary>
-	bool Empty( Vector3 feet )
-	{
-		var body = new BBox( feet + new Vector3( -16, -16, 1 ), feet + new Vector3( 16, 16, 72 ) );
-		if ( Scene.GetAll<Rider>().Any( r => r != Session.Current.Local && r.Controller.IsValid() && Solids.Touch( r.Body, body ) ) ) return false;
-		var middle = feet + Vector3.Up * 46;
-		var hit = Scene.Trace.Box( new Vector3( 30, 30, 50 ), middle, middle + Vector3.Up ).WithoutTags( "player", "trigger", "piece" ).Run();
-		return !hit.Hit && !hit.StartedSolid;
-	}
+	bool IsFreeInScene( Vector3 feet ) =>
+		StandingRoom.IsFreeOfRidersAndScenery( Scene, feet, Session.Current.FriendBodies() );
 
 	Aim Under() => Aiming.Cast( course, BuildView.Cursor.Position, BuildView.Cursor.Forward, Reach, p => p.Info.Structure );
 
@@ -221,7 +214,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	protected override void OnUpdate()
 	{
 		var session = Session.Current;
-		bool here = session.IsValid() && !session.AtTitle && !session.Busy && session.Local.IsValid() && session.Local.Controller.IsValid() && session.Camera.IsValid() && session.Course != null;
+		bool here = session.IsValid() && !session.AtTitle && !session.Busy && session.Local.IsValid() && session.Local.StockController.IsValid() && session.Camera.IsValid() && session.Course != null;
 		if ( !here || session.Course != course && (active || blend > 0) )
 		{
 			Release();
@@ -272,7 +265,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 
 	void Wait( Session session )
 	{
-		if ( session.Local.Controller.IsOnGround ) { Enter(); return; }
+		if ( session.Local.StockController.IsOnGround ) { Enter(); return; }
 		if ( !landing ) return;
 		waiting = false;
 		session.Notify( "Land first" );
@@ -353,7 +346,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		if ( blend <= 0 || camera != lens || Session.Current?.Course != course ) return;
-		float t = blend * blend * (3 - 2 * blend);
+		float t = Easing.SmoothStep( blend );
 		view.Position = Vector3.Lerp( view.Position, eye, t );
 		view.Rotation = Rotation.Slerp( view.Rotation, look, t );
 		// The rider's view may be measured across the screen. Ours is always measured upwards.
@@ -380,7 +373,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		}
 	}
 
-	/// <summary>The controller hides the local body on foot. From above, the rider stands where they were left. While
+	/// <summary>The stock controller hides the local body on foot. From above, the rider stands where they were left. While
 	/// dropping in, they hang from the mouse.</summary>
 	void Figure( Rider rider, Vector3? spot )
 	{
@@ -397,7 +390,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		}
 		figure.Enabled = true;
 		figure.WorldPosition = spot is Vector3 at ? at : rider.WorldPosition;
-		figure.WorldRotation = Rotation.FromYaw( spot != null ? now.Yaw : rider.Controller.EyeAngles.yaw );
+		figure.WorldRotation = Rotation.FromYaw( spot != null ? now.Yaw : rider.StockController.EyeAngles.yaw );
 	}
 
 	void Plane()

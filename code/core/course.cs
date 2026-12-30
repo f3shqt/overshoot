@@ -46,6 +46,9 @@ public sealed class Course
 
 	public IEnumerable<Piece> Near( Vector3 point, float radius ) => Near( BBox.FromPositionAndSize( point, radius * 2 ) );
 
+	public bool HasSolidPieceIn( BBox box, float skin = Solids.TouchSkin ) =>
+		Near( box ).Any( piece => !piece.Info.Pad && Solids.Overlap( piece, box, skin ) );
+
 	/// <summary>These parts plus everything fixed to them, for moves and removals.</summary>
 	public List<Piece> WithMounted( IEnumerable<int> ids )
 	{
@@ -154,7 +157,7 @@ public sealed class Course
 		if ( a.Mount == b.Id || b.Mount == a.Id ) return false;
 		// Plates are flush decals. Two plates may not stack, but a plate never blocks a structure.
 		if ( a.Info.Pad != b.Info.Pad ) return false;
-		return Solids.Overlap( a, b, a.Info.Pad ? 1.5f : .6f );
+		return Solids.Overlap( a, b, a.Info.Pad ? 1.5f : Solids.TouchSkin );
 	}
 
 	/// <summary>Host only. Replace request IDs with permanent ones.</summary>

@@ -1,50 +1,57 @@
 namespace Overshoot;
 
-/// <summary>Finds where a rider can stand at or beside a chosen point. No scene access: the caller adds its own test for rocks and people.</summary>
 public static class Landing
 {
-	static readonly BBox Body = new( new Vector3( -16, -16, 0 ), new Vector3( 16, 16, 72 ) );
-	static readonly float[] Rings = { 40, 80, 140 };
+	const float RiseStep = 8, MaxRiseAtPoint = 160, MaxRiseBeside = 24;
+	const float FloorSearchUp = 120, FloorSearchLength = 320, MinLevelNormalZ = .75f;
+	const float FootHalfWidth = 12, MaxToeDepth = 4;
+	const float KillZClearance = 100;
+	static readonly float[] SearchRadii = { 40, 80, 140 };
 
-	/// <summary>Feet position, or null. The point itself may be steep, so a surf wall can be tried from its face. The spots around it are level.</summary>
-	public static Vector3? Find( Course course, Vector3 at, Func<Vector3, bool> free = null )
+	public static Vector3? Find( Course course, Vector3 point, Func<Vector3, bool> isFreeInScene )
 	{
-		if ( Rise( course, at, 160, free ) is Vector3 here ) return here;
-		foreach ( float ring in Rings )
-			for ( int i = 0; i < 8; i++ )
-			{
-				var from = at + Rotation.FromYaw( i * 45 ).Forward * ring + Vector3.Up * 120;
-				var floor = Aiming.Cast( course, from, Vector3.Down, 320, p => p.Info.Structure );
-				if ( floor.Hit && floor.Normal.z > .75f && Rise( course, floor.Point, 24, free ) is Vector3 spot ) return spot;
-			}
-		return null;
-	}
-
-	/// <summary>Lift the feet until the body is clear of whatever the point lies on.</summary>
-	static Vector3? Rise( Course course, Vector3 at, float limit, Func<Vector3, bool> free )
-	{
-		for ( float up = 1; up <= limit; up += 8 )
+		if ( RiseUntilFree( course, point, MaxRiseAtPoint, isFreeInScene ) is Vector3 here ) return here;
+		foreach ( var beside in StandingRoom.Around( point, SearchRadii ) )
 		{
-			var feet = at + Vector3.Up * up;
-			if ( Open( course, feet ) && (free == null || free( feet )) ) return feet;
+			var floor = Aiming.Cast( course, beside + Vector3.Up * FloorSearchUp, Vector3.Down, FloorSearchLength, piece => piece.Info.Structure );
+			bool level = floor.Hit && floor.Normal.z > MinLevelNormalZ;
+			if ( level && RiseUntilFree( course, floor.Point, MaxRiseBeside, isFreeInScene ) is Vector3 feet ) return feet;
 		}
 		return null;
 	}
 
-	public static bool Open( Course course, Vector3 feet )
+	static Vector3? RiseUntilFree( Course course, Vector3 point, float maxRise, Func<Vector3, bool> isFreeInScene )
+	{
+		for ( float rise = 1; rise <= maxRise; rise += RiseStep )
+		{
+			var feet = point + Vector3.Up * rise;
+			if ( IsOpen( course, feet ) && isFreeInScene( feet ) ) return feet;
+		}
+		return null;
+	}
+
+	static bool IsOpen( Course course, Vector3 feet ) =>
+		feet.IsFinite && IsInsideWorld( course, feet ) && !HasGroundOverToes( course, feet )
+		&& !course.HasSolidPieceIn( StandingRoom.RoomyBody.Translate( feet ) );
+
+	static bool IsInsideWorld( Course course, Vector3 feet )
 	{
 		var preset = course.Preset;
-		if ( !feet.IsFinite || feet.z > preset.Ceiling || feet.z < (preset.Water ?? preset.KillZ + 100) || !course.Ground.Inside( Cell( course, feet.x ), Cell( course, feet.y ) ) ) return false;
-		for ( int i = 0; i < 4; i++ )
-		{
-			var corner = feet + new Vector3( i < 2 ? 12 : -12, i % 2 == 0 ? 12 : -12, 0 );
-			if ( course.Ground.Solid( corner ) && course.Ground.HeightAt( corner ) > feet.z + 4 ) return false;
-		}
-		var box = Body.Translate( feet );
-		foreach ( var p in course.Near( box ) )
-			if ( !p.Info.Pad && Solids.Overlap( p, box ) ) return false;
-		return true;
+		float lowest = preset.Water ?? preset.KillZ + KillZClearance;
+		return feet.z >= lowest && feet.z <= preset.Ceiling
+			&& course.Ground.Inside( CellIndex( course, feet.x ), CellIndex( course, feet.y ) );
 	}
 
-	static int Cell( Course course, float v ) => (int)MathF.Floor( (v + course.Ground.Extent) / Ground.Cell );
+	static bool HasGroundOverToes( Course course, Vector3 feet )
+	{
+		foreach ( float x in new[] { FootHalfWidth, -FootHalfWidth } )
+			foreach ( float y in new[] { FootHalfWidth, -FootHalfWidth } )
+			{
+				var corner = feet + new Vector3( x, y, 0 );
+				if ( course.Ground.Solid( corner ) && course.Ground.HeightAt( corner ) > feet.z + MaxToeDepth ) return true;
+			}
+		return false;
+	}
+
+	static int CellIndex( Course course, float position ) => (int)MathF.Floor( (position + course.Ground.Extent) / Ground.Cell );
 }

@@ -61,9 +61,9 @@ internal static class Paint
 	{
 		float field = Shape.Noise( p.x / 900, p.y / 900, 411 ) * .7f + Shape.Noise( p.x / 260, p.y / 260, 57 ) * .5f;
 		var tint = field < 0 ? Vector3.Lerp( Turf, Fern, MathF.Min( 1, -field * 1.3f ) ) : Vector3.Lerp( Turf, Meadow_, MathF.Min( 1, field * 1.3f ) );
-		tint = Vector3.Lerp( tint, Dry, Shape.Ease( .992f, .93f, n.z ) * .85f );
+		tint = Vector3.Lerp( tint, Dry, Easing.SmoothStep( .992f, .93f, n.z ) * .85f );
 		float rough = n.z + field * .03f;
-		if ( rough < .84f ) tint = Vector3.Lerp( Slate, Deep, Shape.Ease( .8f, .45f, n.z ) );
+		if ( rough < .84f ) tint = Vector3.Lerp( Slate, Deep, Easing.SmoothStep( .8f, .45f, n.z ) );
 		return Of( tint );
 	}
 
