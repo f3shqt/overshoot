@@ -533,7 +533,8 @@ public sealed partial class Session : Component, Component.INetworkListener
 		// A selection, a line and a held piece may each need one step.
 		for ( int i = 0; i < 8 && Builder.Current?.Cancel() == true; i++ ) { }
 		Radio.Current?.ClosePanel();
-		if ( BuildView.Overhead ) OverheadEditor.Current?.Exit();
+		// Leave, not Exit: Exit first takes back a drop that is still being placed.
+		OverheadEditor.Current?.Leave();
 		BuildView.Reset();
 		if ( Host && !AtTitle )
 			for ( int slot = 0; slot < Capacity; slot++ )

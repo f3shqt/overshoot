@@ -94,7 +94,7 @@ public static class BuggyArt
 		foreach ( int x in new[] { -36, -4 } )
 		{
 			Soft( f, new( x, 0, 27 ), new( 2.2f, 30.4f, 14 ), .5f, Kit.Marine );
-			Soft( f, new( x, 0, 35.05f ), new( 2.9f, 35.4f, 2.4f ), .6f, Kit.Steel );
+			Soft( f, new( x, 0, 35.05f ), new( 2.9f, 36, 2.4f ), .6f, Kit.Steel );
 		}
 
 		// Roll bar with dark corners.

@@ -144,15 +144,25 @@ public static class WorldChecks
 		var mesh = new GroundMesh( look, course.Ground );
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		int faces = 0, count = mesh.Across * mesh.Across;
+		int bright = 0;
+		var sky = look.Sky;
+		static float Linear( byte v ) => MathF.Pow( v / 255f, 2.2f );
 		for ( int i = 0; i < count; i++ ) mesh.Build( i );
 		clock.Restart();
 		for ( int i = 0; i < count; i++ )
 		{
 			var f = mesh.Build( i );
 			faces += f.Vertices.Count / 3;
+			foreach ( var p in f.Vertices )
+			{
+				// What the engine shows: paint times sun, sky and ambient. Above one it turns white.
+				float sun = MathF.Max( 0, -Vector3.Dot( p.Normal, sky.Sun.Forward ) );
+				if ( Linear( p.Color.r ) * (sky.Light.r * sun + sky.Fill.r + sky.Ambient.r) > 1 || Linear( p.Color.g ) * (sky.Light.g * sun + sky.Fill.g + sky.Ambient.g) > 1 ) bright++;
+			}
 			foreach ( var p in f.Vertices ) if ( !p.Position.IsFinite ) { c.That( false, "finite mesh" ); break; }
 		}
 		c.Note( $"{look.Preset.Key}: {faces} ground triangles, {clock.Elapsed.TotalMilliseconds / count:0.0} ms a chunk" );
+		c.That( bright == 0, $"{look.Preset.Key}: {bright} ground vertices clip to white" );
 		int corner = course.Ground.Index( 16, 32 );
 		c.That( mesh.ChunksOf( corner ).Count() == 4 && mesh.ChunksOf( course.Ground.Index( 17, 33 ) ).Count() == 1 && mesh.ChunksOf( 0 ).Count() == 1, "a corner vertex rebuilds four chunks" );
 	}
@@ -282,7 +292,6 @@ public static class WorldChecks
 					bool end = next == route.Points.Length - 1 && Vector3.Dot( to, (route.Points[next] - route.Points[next - 1]).WithZ( 0 ) ) < 0;
 					if ( end && run.Grounded ) break;
 					// On a bank, hold the key into the face like a surfer does.
-					if ( Environment.GetEnvironmentVariable( "TRACE" ) == route.Name + label && (int)(time / Dt) % 5 == 0 ) c.Note( $"{time:0.0} {run.Feet} v {run.V} bank {run.Bank} g {run.Grounded} n {next}" );
 					run.Step( route.Surf && !run.Grounded ? run.Bank * (run.V.z < -30 ? -320 : 0) : to.Length < 1 ? way * 320 : to.Normal * 320 );
 					if ( run.Feet.z < world.KillZ || !run.Feet.IsFinite || MathF.Abs( run.Feet.x ) > 8000 || MathF.Abs( run.Feet.y ) > 8000 ) { lost = true; break; }
 				}
@@ -321,7 +330,6 @@ public static class WorldChecks
 					var to = trail.At( along + 140 + car.Velocity.Length * .45f ).Point - car.Position;
 					float turn = MathF.IEEERemainder( MathF.Atan2( to.y, to.x ) * 180 / MathF.PI - car.Yaw, 360 );
 					car.Tick( 1, Math.Clamp( turn / 12, -1, 1 ), false, Dt );
-					if ( Environment.GetEnvironmentVariable( "TRACE" ) == route.Name + "car" + strips && (int)(time / Dt) % 5 == 0 ) c.Note( $"{time:0.0} {car.Position} v {car.Velocity} air {car.Airborne} yaw {car.Yaw}" );
 					top = MathF.Max( top, car.Velocity.WithZ( 0 ).Length );
 					if ( car.Position.z < world.KillZ ) { gone = true; break; }
 				}

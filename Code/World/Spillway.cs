@@ -171,7 +171,7 @@ internal static class Spillway
 	static Marking[] Lines()
 	{
 		var list = new List<Marking>();
-		var amber = new Color32( 236, 170, 78, 255 );
+		var amber = new Color32( 208, 146, 58, 255 );
 		for ( float d = 500; d < Back.Length - 300; d += 300 )
 		{
 			var (p, yaw) = Back.At( d );
@@ -193,12 +193,12 @@ internal static class Spillway
 		Ground = Concrete,
 		Coats = new Coat[]
 		{
-			new( OnChannel, ( p, n ) => Paint.Slabs( p, new( 182, 172, 146, 255 ), 300 ) ),
+			new( OnChannel, ( p, n ) => Paint.Slabs( p, new( 170, 161, 137, 255 ), 300 ) ),
 			new( OnRoad, ( p, n ) => Paint.Slabs( p, new( 88, 106, 116, 255 ), 500 ) )
 		},
 		Markings = Lines(), Routes = Routes, Islands = .3f,
 		Menu = new( new( -300, 500, 330 ), 5000, 1150, -24, 60 ),
 		Overview = new( new( -300, 0, 250 ), 9900, 4700, -32, 58 ),
-		Sky = new() { Horizon = new( 230, 188, 138, 255 ), Low = new( 138, 180, 188, 255 ), Mid = new( 88, 152, 186, 255 ), Sun = Rotation.From( 38, 142, 0 ), Light = new Color( 1, .80f, .57f ) * 1.6f }
+		Sky = new() { Horizon = new( 230, 188, 138, 255 ), Low = new( 138, 180, 188, 255 ), Mid = new( 88, 152, 186, 255 ), Sun = Rotation.From( 38, 142, 0 ), Light = new Color( 1, .81f, .59f ) * 1.5f }
 	};
 }

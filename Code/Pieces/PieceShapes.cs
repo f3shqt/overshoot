@@ -40,7 +40,6 @@ public static class PieceShapes
 	struct Works
 	{
 		public float BayU, BayV, Margin, Top, Depth, Bolt;
-		public bool Brace, Badge;
 	}
 
 	/// <summary>A frame with recessed marine bays. Nothing stands proud of the face.</summary>
@@ -78,13 +77,13 @@ public static class PieceShapes
 					var bed = Sheet.Shrunk( hole, works.Depth );
 					if ( bed == null ) continue;
 					sheet.Hole( hole );
-					Recess( shell, wall, bay, hole, bed, works, (i + j) % 2 == 0, works.Badge && j == 0 && (across < 3 || i == across / 2 || i == (across - 1) / 2) );
+					Recess( shell, wall, bay, hole, bed, works );
 				}
 		}
 		sheet.Emit( shell, p => wall.At( p ) );
 	}
 
-	static void Recess( Shell shell, Wall wall, Vector2[] bay, Vector2[] hole, Vector2[] bed, Works works, bool even, bool badge )
+	static void Recess( Shell shell, Wall wall, Vector2[] bay, Vector2[] hole, Vector2[] bed, Works works )
 	{
 		for ( int i = 0; i < hole.Length; i++ )
 		{
@@ -94,16 +93,7 @@ public static class PieceShapes
 			shell.Add( way.x > .5f ? Kit.Plate : Kit.Gap, wall.At( hole[i] ), wall.At( hole[j] ), wall.At( bed[j], works.Depth ), wall.At( bed[i], works.Depth ) );
 		}
 		shell.Add( Kit.Marine, bed.Select( p => wall.At( p, works.Depth ) ).ToArray() );
-		float width = bed.Max( p => p.x ) - bed.Min( p => p.x ), height = bed.Max( p => p.y ) - bed.Min( p => p.y );
-		var middle = Vector2.Zero;
-		foreach ( var p in bed ) middle += p / bed.Length;
-		if ( works.Brace && bay.Length == 4 && height > 10 )
-		{
-			float reach = height / 2 - .4f, lean = MathF.Min( reach * .55f, width * .3f ) * (even ? 1 : -1), half = MathF.Min( 6, width * .09f );
-			Boss( shell, wall, works.Depth, works.Depth * .5f, Kit.Frame, Kit.Plate,
-				middle + V( -lean - half, -reach ), middle + V( -lean + half, -reach ), middle + V( lean + half, reach ), middle + V( lean - half, reach ) );
-		}
-		if ( badge && width > 24 && height > 9 ) Badge( shell, wall, middle, MathF.Min( MathF.Min( width / 38, height / 13 ), 2.4f ), works.Depth );
+		float height = bed.Max( p => p.y ) - bed.Min( p => p.y );
 		var corners = works.Bolt > 0 ? Sheet.Shrunk( bay, works.Depth + works.Margin * .45f + works.Bolt ) : null;
 		if ( corners == null || corners.Length > 5 || height < works.Bolt * 8 ) return;
 		foreach ( var p in corners ) Bolt( shell, wall, p, works.Bolt, works.Depth, works.Depth * .35f );
@@ -126,25 +116,6 @@ public static class PieceShapes
 	static void Bolt( Shell shell, Wall wall, Vector2 at, float radius, float from, float to ) =>
 		Boss( shell, wall, from, to, Kit.Frame, Kit.Steel, Circle( at, radius, 6 ) );
 
-	/// <summary>The kit's plaque: three slanted bars, amber either side of ivory.</summary>
-	static void Badge( Shell shell, Wall wall, Vector2 at, float scale, float depth )
-	{
-		var ring = Sheet.Clipped( new[] { at + V( -10, -4 ) * scale, at + V( 10, -4 ) * scale, at + V( 10, 4 ) * scale, at + V( -10, 4 ) * scale }, scale );
-		var face = new Sheet( Kit.Rubber, ring );
-		for ( int i = -1; i <= 1; i++ )
-		{
-			float x = i * 5;
-			face.Paint( i == 0 ? Kit.Ivory : Kit.Amber, at + V( x - 2.6f, -2.6f ) * scale, at + V( x + .6f, -2.6f ) * scale, at + V( x + 2.6f, 2.6f ) * scale, at + V( x - .6f, 2.6f ) * scale );
-		}
-		float to = depth * .25f;
-		for ( int i = 0; i < ring.Length; i++ )
-		{
-			int j = (i + 1) % ring.Length;
-			shell.Add( Kit.Gap, wall.At( ring[i], depth ), wall.At( ring[j], depth ), wall.At( ring[j], to ), wall.At( ring[i], to ) );
-		}
-		face.Emit( shell, p => wall.At( p, to ) );
-	}
-
 	static Vector2[] Rect( float x, float y, float z = 0 ) => new[] { V( -x, z ), V( x, z ), V( x, y ), V( -x, y ) };
 
 	static void Bottom( Shell shell, Vector2[] ring ) => shell.Add( Kit.Frame, ring.Reverse().Select( p => new Vector3( p.x, p.y, 0 ) ).ToArray() );
@@ -163,7 +134,7 @@ public static class PieceShapes
 
 	static void Block( Shell shell, Vector3 size )
 	{
-		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.3f, Brace = true, Badge = true } );
+		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.3f } );
 		var deck = new Sheet( Kit.Plate, Rect( 25, 25, -25 ) );
 		foreach ( int x in new[] { -13, -4, 5, 14 } ) deck.Rect( Kit.Frame, x - 1, -18, x, 18 );
 		foreach ( int s in new[] { -1, 1 } )
@@ -188,7 +159,7 @@ public static class PieceShapes
 
 	static void Deck( Shell shell, Vector3 size )
 	{
-		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.2f, Badge = true } );
+		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.2f } );
 		var deck = new Sheet( Kit.Steel, Rect( 100, 100, -100 ) );
 		deck.Rect( Kit.Gap, -95, -95, 95, 95 );
 		deck.Rect( Kit.Marine, -93, -93, 93, 93 );
@@ -223,8 +194,8 @@ public static class PieceShapes
 	{
 		bool wide = size.y > 60;
 		float x = size.x / 2, y = size.y / 2;
-		var web = new Works { BayU = 500, BayV = 500, Margin = wide ? 6 : 4, Top = wide ? 7 : 4.5f, Depth = 2, Bolt = wide ? 1.6f : 0, Badge = wide };
-		var back = new Works { BayU = 50, BayV = 500, Margin = 5, Top = 5, Depth = 2, Bolt = 1.3f, Brace = true, Badge = !wide };
+		var web = new Works { BayU = 500, BayV = 500, Margin = wide ? 6 : 4, Top = wide ? 7 : 4.5f, Depth = 2, Bolt = wide ? 1.6f : 0 };
+		var back = new Works { BayU = 50, BayV = 500, Margin = 5, Top = 5, Depth = 2, Bolt = 1.3f };
 		Underside( shell, size, web, back );
 
 		var deck = new Sheet( Kit.Frame, Rect( x, y, -y ) );
@@ -249,8 +220,8 @@ public static class PieceShapes
 	{
 		bool big = size.x > 150;
 		float x = size.x / 2, y = size.y / 2, k = big ? 2 : 1;
-		var web = new Works { BayU = big ? 100 : 500, BayV = big ? 125 : 500, Margin = big ? 9 : 6, Top = big ? 13 : 8, Depth = big ? 3 : 2, Bolt = big ? 2.4f : 1.8f, Badge = true };
-		var back = new Works { BayU = 50 * k, BayV = 125, Margin = big ? 8 : 5, Top = big ? 8 : 5, Depth = big ? 3 : 2, Bolt = big ? 2.4f : 1.4f, Brace = true, Badge = big };
+		var web = new Works { BayU = big ? 100 : 500, BayV = big ? 125 : 500, Margin = big ? 9 : 6, Top = big ? 13 : 8, Depth = big ? 3 : 2, Bolt = big ? 2.4f : 1.8f };
+		var back = new Works { BayU = 50 * k, BayV = 125, Margin = big ? 8 : 5, Top = big ? 8 : 5, Depth = big ? 3 : 2, Bolt = big ? 2.4f : 1.4f };
 		Underside( shell, size, web, back );
 
 		// Painted with U along the ride and V up the slope.
@@ -334,7 +305,7 @@ public static class PieceShapes
 			if ( b.z > .01f ) outline.Add( V( length, b.z ) );
 			if ( a.z > .01f ) outline.Add( V( 0, a.z ) );
 			Side( shell, new Wall( a.WithZ( 0 ), (b - a).WithZ( 0 ), Vector3.Up ), outline.ToArray(),
-				new Works { BayU = 500, BayV = 500, Margin = 6, Top = 16, Depth = 3, Bolt = 2, Brace = true, Badge = i % 4 == 1 || i % 4 == 2 } );
+				new Works { BayU = 500, BayV = 500, Margin = 6, Top = 16, Depth = 3, Bolt = 2 } );
 			shell.Add( Kit.Frame, c.WithZ( 0 ), d.WithZ( 0 ), b.WithZ( 0 ), a.WithZ( 0 ) );
 		}
 	}

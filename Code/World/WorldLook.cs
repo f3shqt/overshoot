@@ -52,8 +52,8 @@ internal static class Paint
 {
 	public static readonly Vector3 Turf = new( 98, 152, 100 ), Fern = new( 78, 134, 98 ), Meadow_ = new( 126, 168, 98 ),
 		Dry = new( 160, 172, 92 ), Slate = new( 112, 130, 142 ), Deep = new( 82, 102, 116 );
-	public static readonly Color32 Sand = new( 200, 163, 108, 255 ), Damp = new( 164, 134, 94, 255 ), Clay = new( 184, 134, 82, 255 ),
-		Paving = new( 126, 134, 132, 255 ), Ivory = new( 214, 203, 172, 255 );
+	public static readonly Color32 Sand = new( 186, 152, 101, 255 ), Damp = new( 164, 134, 94, 255 ), Clay = new( 184, 134, 82, 255 ),
+		Paving = new( 126, 134, 132, 255 ), Ivory = new( 208, 197, 167, 255 );
 
 	public static Color32 Of( Vector3 v ) => new( (byte)Math.Clamp( v.x, 0, 255 ), (byte)Math.Clamp( v.y, 0, 255 ), (byte)Math.Clamp( v.z, 0, 255 ), 255 );
 

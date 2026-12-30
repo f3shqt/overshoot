@@ -67,7 +67,7 @@ internal static class Yard
 			foreach ( int side in new[] { -1, 1 } ) Bar( x, 290 * side, 14, 110, Facets.Shade( Paint.Ivory, -8 ) );
 		for ( float x = Start + 3400; x < 1000; x += 250 ) Bar( x, 0, 110, 12 );
 		// Parking bay for the buggy.
-		var amber = new Color32( 227, 159, 65, 255 );
+		var amber = new Color32( 210, 146, 56, 255 );
 		Bar( Start + 60, -270, 150, 8, amber );
 		Bar( Start - 15, -230, 8, 88, amber );
 		return list.ToArray();
