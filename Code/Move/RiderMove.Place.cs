@@ -23,7 +23,7 @@ public sealed partial class RiderMove
 	/// <summary>Restart from here from now on.</summary>
 	public void SetStart()
 	{
-		if ( IsProxy || !pc.IsValid() || rider.Vehicle.IsValid() ) return;
+		if ( IsProxy || !pc.IsValid() ) return;
 		var at = WorldPosition;
 		if ( !pc.IsOnGround && !Fits( at, 2, 300, out at ) )
 		{
@@ -164,7 +164,6 @@ public sealed partial class RiderMove
 		if ( settle ) above = !course.Ground.Solid( at ) || at.z > course.Ground.HeightAt( at ) - 8;
 		if ( sinceSafe < Remembered || !pc.IsOnGround || groundTime < .3f || pc.GroundIsDynamic || pc.GroundNormal.z < .9f ) return;
 		sinceSafe = 0;
-		if ( pc.GroundObject.Components.GetInAncestorsOrSelf<Buggy>().IsValid() ) return;
 		if ( OnPad( at ) || !Fits( at, 6, 8, out var spot ) ) return;
 		// All four corners need ground, so the player never comes back to the very edge they fell from.
 		for ( int i = 0; i < 4; i++ )

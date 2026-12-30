@@ -426,7 +426,7 @@ public static class Placing
 		return found;
 	}
 
-	// ---- boombox and buggy ----
+	// ---- boombox ----
 
 	static Spot Prop( Course course, Aim aim, Hand hand )
 	{

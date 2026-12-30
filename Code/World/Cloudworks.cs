@@ -62,7 +62,6 @@ internal static class Cloudworks
 	static IEnumerable<Piece> Starter( Ground ground )
 	{
 		var kit = new Parts( ground );
-		kit.Lay( PieceKind.Buggy, -3140, -930, 0 );
 		kit.Lay( PieceKind.Boombox, -3050, -510, 215 );
 
 		// Up: a row of jump pads at the edge of each island. A walking start clears every one of these.

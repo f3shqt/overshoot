@@ -33,7 +33,7 @@ public sealed class RiderView : Component, ICameraModifier
 	{
 		if ( !rider.IsValid() || rider.IsProxy || camera != Scene.Camera ) return;
 		var pc = rider.Controller;
-		if ( !pc.IsValid() || !pc.UseCameraControls || pc.ThirdPerson || !pc.Body.IsValid() || rider.Vehicle.IsValid() )
+		if ( !pc.IsValid() || !pc.UseCameraControls || pc.ThirdPerson || !pc.Body.IsValid() )
 		{
 			ready = false;
 			wide = 0;

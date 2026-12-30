@@ -202,7 +202,6 @@ public sealed partial class Builder : Component
 			Rest();
 			return;
 		}
-		bool riding = session.Local.Vehicle.IsValid();
 		if ( overhead != BuildView.Overhead )
 		{
 			// A line begun from one view makes no sense in the other. The part itself stays in hand.
@@ -210,9 +209,9 @@ public sealed partial class Builder : Component
 			Rest();
 		}
 		// From above, the overhead bar takes the palette's place.
-		if ( riding || overhead ) PaletteOpen = false;
+		if ( overhead ) PaletteOpen = false;
 		else if ( Radio.Current?.PanelOpen != true && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
-		if ( riding || !session.Control ) { Rest(); return; }
+		if ( !session.Control ) { Rest(); return; }
 
 		Choose();
 		if ( Input.Pressed( "Undo" ) ) Undo();
@@ -323,7 +322,7 @@ public sealed partial class Builder : Component
 		var back = history[^1].Change.Inverse();
 		history.RemoveAt( history.Count - 1 );
 		if ( back.Empty ) return;
-		if ( course.Check( back, session.Bodies( back ).ToArray() ) is { } problem ) { session.Notify( $"Can't undo that. {problem}" ); return; }
+		if ( course.Check( back, session.Bodies().ToArray() ) is { } problem ) { session.Notify( $"Can't undo that. {problem}" ); return; }
 		undoing = back;
 		session.Submit( back );
 	}
@@ -332,7 +331,7 @@ public sealed partial class Builder : Component
 	bool Send( Change change )
 	{
 		if ( change == null || change.Empty ) return false;
-		if ( course.Check( change, session.Bodies( change ).ToArray() ) is { } problem ) { session.Notify( problem ); return false; }
+		if ( course.Check( change, session.Bodies().ToArray() ) is { } problem ) { session.Notify( problem ); return false; }
 		session.Submit( change );
 		return true;
 	}

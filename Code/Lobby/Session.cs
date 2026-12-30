@@ -233,7 +233,6 @@ public sealed partial class Session : Component, Component.INetworkListener
 			if ( IsValid ) ShowTitle( "The lobby could not share this world. Please try again." );
 			return;
 		}
-		Buggy.StartHost( this );
 		Spawn( null, 0 );
 	}
 
@@ -484,7 +483,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 		catch ( Exception ) { Status = "Open Settings from the s&box menu."; }
 	}
 
-	/// <summary>Turn a running solo world into a friends lobby. Nothing is rebuilt: the rider, the vehicles and the
+	/// <summary>Turn a running solo world into a friends lobby. Nothing is rebuilt: the rider and the
 	/// host object simply start being networked.</summary>
 	public void OpenToFriends()
 	{
@@ -510,8 +509,6 @@ public sealed partial class Session : Component, Component.INetworkListener
 				if ( IsValid ) ShowTitle( kept ? "The lobby could not share this world. It has been saved." : "The lobby could not share this world, and it could not be saved." );
 				return;
 			}
-			// Also puts the vehicles that already stand here on the network.
-			Buggy.StartHost( this );
 			Notify( "Friends can join now" );
 			foreach ( var peer in Connection.All.Where( p => p.IsActive ).ToArray() ) Welcome( peer );
 			if ( MenuOpen ) OpenFriends();
@@ -533,19 +530,16 @@ public sealed partial class Session : Component, Component.INetworkListener
 		// A selection, a line and a held piece may each need one step.
 		for ( int i = 0; i < 8 && Builder.Current?.Cancel() == true; i++ ) { }
 		Radio.Current?.ClosePanel();
-		if ( BuildView.Overhead ) OverheadEditor.Current?.Exit();
+		// Leave, not Exit: Exit first takes back a drop that is still being placed.
+		OverheadEditor.Current?.Leave();
 		BuildView.Reset();
 		if ( Host && !AtTitle )
 			for ( int slot = 0; slot < Capacity; slot++ )
-			{
-				Buggy.Forget( slot );
 				Radio.Current?.Forget( slot );
-			}
 		guests.Clear();
 		feed = null;
 		parcel = null;
 		// Disconnect ends the transport, but the scene and its networked roots stay.
-		foreach ( var buggy in Scene.GetAll<Buggy>().ToArray() ) buggy.GameObject.DestroyImmediate();
 		foreach ( var rider in Scene.GetAll<Rider>().ToArray() ) rider.GameObject.DestroyImmediate();
 		foreach ( var link in Scene.GetAll<Link>().ToArray() ) link.GameObject.DestroyImmediate();
 		if ( authority.IsValid() ) authority.DestroyImmediate();

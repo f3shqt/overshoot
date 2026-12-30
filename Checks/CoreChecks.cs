@@ -87,3 +87,23 @@ public static class CoreChecks
 		}
 	}
 }
+
+static class PitChecks
+{
+	public static void Run( Check c )
+	{
+		foreach ( var preset in Worlds.All )
+		{
+			var course = new Course( preset );
+			float limit = MathF.Max( preset.KillZ, (preset.Water ?? float.MinValue) - 240 ) + 50;
+			int bad = 0;
+			for ( int x = 0; x <= course.Ground.Cells; x += 5 )
+				for ( int y = 0; y <= course.Ground.Cells; y += 5 )
+				{
+					float low = course.VertexRange( x, y ).Low, natural = course.Ground.Base( x, y );
+					if ( low > natural + .01f || low < MathF.Min( natural, limit ) - .01f ) bad++;
+				}
+			c.That( bad == 0, $"{preset.Key}: {bad} spots can be dug below the safe depth" );
+		}
+	}
+}

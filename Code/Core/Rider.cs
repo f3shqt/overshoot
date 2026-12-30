@@ -6,8 +6,6 @@ public sealed class Rider : Component
 	[Sync( SyncFlags.FromHost )] public int Slot { get; internal set; }
 	public PlayerController Controller => controller.IsValid() ? controller : controller = GetComponent<PlayerController>();
 	public RiderMove Move => GetComponent<RiderMove>();
-	/// <summary>The buggy this rider sits in, as driver or passenger.</summary>
-	public Buggy Vehicle => Buggy.With( this );
 	public string DisplayName => Network.Owner?.DisplayName ?? "Player";
 	/// <summary>Local rider only. What the camera points at within reach, refreshed every frame.</summary>
 	public GameObject AimObject { get; private set; }
@@ -33,8 +31,7 @@ public sealed class Rider : Component
 	{
 		var session = Session.Current;
 		if ( IsProxy || !session.IsValid() || !Controller.IsValid() ) return;
-		bool riding = Vehicle.IsValid();
-		bool walking = session.Control && !riding && !BuildView.Overhead;
+		bool walking = session.Control && !BuildView.Overhead;
 		Controller.UseInputControls = walking;
 		Controller.UseLookControls = walking;
 		if ( !walking ) Controller.WishVelocity = Vector3.Zero;

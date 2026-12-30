@@ -22,17 +22,9 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 	bool tracked, wasGrounded, jumped, thrown;
 	float groundTime;
 	RiderView view;
-	RiderVisual visual;
 
-	/// <summary>World velocity, of the buggy while riding in one. On a slope the grounded runner has only the horizontal part.</summary>
-	public Vector3 Velocity
-	{
-		get
-		{
-			var vehicle = rider.IsValid() ? rider.Vehicle : null;
-			return vehicle.IsValid() ? vehicle.Velocity : pc.IsValid() && pc.Body.IsValid() ? pc.Body.Velocity : Vector3.Zero;
-		}
-	}
+	/// <summary>World velocity. On a slope the grounded runner has only the horizontal part.</summary>
+	public Vector3 Velocity => pc.IsValid() && pc.Body.IsValid() ? pc.Body.Velocity : Vector3.Zero;
 	/// <summary>Horizontal speed in inches per second.</summary>
 	public float Speed => Velocity.WithZ( 0 ).Length;
 	/// <summary>Best speed of this run. Back to zero on restart or after standing still for a few seconds.</summary>
@@ -87,15 +79,12 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 	{
 		if ( !rider.IsValid() || !pc.IsValid() ) return;
 		// Local helpers live on their own objects so that nothing here is ever sent over the network.
-		if ( IsProxy )
-		{
-			if ( !visual.IsValid() ) visual = RiderVisual.Attach( rider );
-			return;
-		}
+		if ( !pc.Renderer.IsValid() ) pc.Renderer = Avatar.Create( GameObject, rider.Network.Owner );
+		if ( IsProxy ) return;
 		if ( !view.IsValid() ) view = RiderView.Attach( rider );
 		Watch();
 		var session = Session.Current;
-		if ( session.IsValid() && session.Control && !rider.Vehicle.IsValid() )
+		if ( session.IsValid() && session.Control && !BuildView.Overhead )
 		{
 			if ( Input.Pressed( "SetStart" ) ) SetStart();
 			if ( Input.Pressed( "Restart" ) ) Restart();
@@ -110,7 +99,6 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 	{
 		if ( watched != null ) watched.Applied -= OnApplied;
 		if ( view.IsValid() ) view.GameObject.Destroy();
-		if ( visual.IsValid() ) visual.GameObject.Destroy();
 	}
 
 	void Forget()
@@ -124,7 +112,7 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 	protected override void OnFixedUpdate()
 	{
 		if ( IsProxy || !rider.IsValid() || !pc.IsValid() || !pc.Body.IsValid() ) return;
-		if ( rider.Vehicle.IsValid() || !pc.Body.MotionEnabled || !Walking( out var mode ) )
+		if ( !pc.Body.MotionEnabled || !Walking( out var mode ) )
 		{
 			Forget();
 			return;

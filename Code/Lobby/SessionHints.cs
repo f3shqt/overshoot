@@ -39,8 +39,7 @@ public sealed partial class Session
 			catch ( Exception e ) { Log.Warning( $"Hints not saved: {e.Message}" ); }
 		}
 		stretching = Builder.Current?.Count > 1;
-		shown = Buggy.Hint;
-		if ( string.IsNullOrEmpty( shown ) ) shown = Radio.Current?.Hint;
+		shown = Radio.Current?.Hint;
 		if ( string.IsNullOrEmpty( shown ) ) shown = Builder.Current?.Hint ?? "";
 		Hint = lessons.Filter( shown );
 	}
@@ -54,7 +53,6 @@ public sealed partial class Session
 		"Z" => Input.Pressed( "Undo" ),
 		"T" => Input.Pressed( "Restart" ),
 		"G" => Input.Pressed( "SetStart" ),
-		"Q" => Input.Pressed( "CameraMode" ),
 		"B" => Input.Pressed( "BuildTool" ),
 		"F" => Input.Pressed( "Overhead" ),
 		"Tab" => Input.Pressed( "Palette" ),

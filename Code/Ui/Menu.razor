@@ -28,15 +28,17 @@
 				else if ( page == Page.New )
 				{
 					<label class="heading">New world</label>
-					<div class="places">
-						@foreach ( var world in Worlds.All )
-						{
-							var key = world.Key;
-							<div class="place @(preset == key ? "chosen" : "")" @key="key" onclick=@( () => preset = key )>
-								<img src="@Picture( key )" />
-								<label>@world.Name</label>
-							</div>
-						}
+					<div class="body">
+						<div class="places">
+							@foreach ( var world in Worlds.All )
+							{
+								var key = world.Key;
+								<div class="place @(preset == key ? "chosen" : "")" @key="key" onclick=@( () => preset = key )>
+									<img src="@Picture( key )" />
+									<label>@world.Name</label>
+								</div>
+							}
+						</div>
 					</div>
 					<div class="choice">
 						@if ( preset.Length > 0 )
@@ -49,102 +51,108 @@
 				else if ( page == Page.Saved )
 				{
 					<label class="heading">My worlds</label>
-					<div class="saves">
-						@foreach ( var save in S.Saves )
-						{
-							var slot = save;
-							bool open = picked == slot.Id, playable = slot.Usable && Worlds.Find( slot.Preset ) != null;
-							<div class="save @(open ? "chosen" : "")" @key="slot.Id">
-								<div class="line" onclick=@( () => Pick( slot ) )>
-									@if ( playable )
-									{
-										<img src="@Picture( slot.Preset )" />
-									}
-									else
-									{
-										<div class="blank"></div>
-									}
-									<div class="stack">
-										<label class="name">@slot.Name</label>
-										<label class="@(playable ? "when" : "wrong")">@(!slot.Usable ? slot.Problem : playable ? When( slot.Saved ) : "Not in this version of the game")</label>
-									</div>
-								</div>
-								@if ( open && renaming )
-								{
-									<div class="tools">
-										<TextEntry class="entry" Value=@newName OnTextEdited=@EditName onsubmit=@Rename MaxLength=@(WorldFile.MaxName) />
-										<div class="button primary" onclick=@Rename><label>Rename</label></div>
-										<div class="button" onclick=@( () => renaming = false )><label>Cancel</label></div>
-									</div>
-								}
-								else if ( open && deleting )
-								{
-									<div class="tools">
-										<div class="button danger" onclick=@Delete><label>@($"Delete {slot.Name}")</label></div>
-										<div class="button" onclick=@( () => deleting = false )><label>Keep</label></div>
-										<label class="note">You can't undo this</label>
-									</div>
-								}
-								else if ( open )
-								{
-									<div class="tools">
+					<div class="body">
+						<div class="saves">
+							@foreach ( var save in S.Saves )
+							{
+								var slot = save;
+								bool open = picked == slot.Id, playable = slot.Usable && Worlds.Find( slot.Preset ) != null;
+								<div class="save @(open ? "chosen" : "")" @key="slot.Id">
+									<div class="line" onclick=@( () => Pick( slot ) )>
 										@if ( playable )
 										{
-											<div class="button primary" onclick=@( () => S.Load( slot, true ) )><label>Host for friends</label></div>
-											<div class="button" onclick=@( () => S.Load( slot, false ) )><label>Play solo</label></div>
+											<img src="@Picture( slot.Preset )" />
 										}
-										@if ( slot.Usable )
+										else
 										{
-											<div class="button plain" onclick=@AskRename><label>Rename</label></div>
-											<div class="button plain" onclick=@Copy><label>Copy</label></div>
+											<div class="blank"></div>
 										}
-										<div class="button plain" onclick=@( () => deleting = true )><label>Delete</label></div>
+										<div class="stack">
+											<label class="name">@slot.Name</label>
+											<label class="@(playable ? "when" : "wrong")">@(!slot.Usable ? slot.Problem : playable ? When( slot.Saved ) : "Not in this version of the game")</label>
+										</div>
 									</div>
-								}
-							</div>
-						}
+									@if ( open && renaming )
+									{
+										<div class="tools">
+											<TextEntry class="entry" Value=@newName OnTextEdited=@EditName onsubmit=@Rename MaxLength=@(WorldFile.MaxName) />
+											<div class="button primary" onclick=@Rename><label>Rename</label></div>
+											<div class="button" onclick=@( () => renaming = false )><label>Cancel</label></div>
+										</div>
+									}
+									else if ( open && deleting )
+									{
+										<div class="tools">
+											<div class="button danger" onclick=@Delete><label>@($"Delete {slot.Name}")</label></div>
+											<div class="button" onclick=@( () => deleting = false )><label>Keep</label></div>
+											<label class="note">You can't undo this</label>
+										</div>
+									}
+									else if ( open )
+									{
+										<div class="tools">
+											@if ( playable )
+											{
+												<div class="button primary" onclick=@( () => S.Load( slot, true ) )><label>Host for friends</label></div>
+												<div class="button" onclick=@( () => S.Load( slot, false ) )><label>Play solo</label></div>
+											}
+											@if ( slot.Usable )
+											{
+												<div class="button plain" onclick=@AskRename><label>Rename</label></div>
+												<div class="button plain" onclick=@Copy><label>Copy</label></div>
+											}
+											<div class="button plain" onclick=@( () => deleting = true )><label>Delete</label></div>
+										</div>
+									}
+								</div>
+							}
+						</div>
 					</div>
 				}
 				else if ( page == Page.Controls )
 				{
 					<label class="heading">Controls</label>
-					<div class="groups">
-						@foreach ( var (group, keys) in Keys )
-						{
-							<div class="group">
-								<label class="name">@group</label>
-								@foreach ( var (key, use) in keys )
-								{
-									<div class="binding"><label class="key">@key</label><label>@use</label></div>
-								}
-							</div>
-						}
+					<div class="body">
+						<div class="groups">
+							@foreach ( var (group, keys) in Keys )
+							{
+								<div class="group">
+									<label class="name">@group</label>
+									@foreach ( var (key, use) in keys )
+									{
+										<div class="binding"><label class="key">@key</label><label>@use</label></div>
+									}
+								</div>
+							}
+						</div>
 					</div>
 				}
 				else if ( S.AtTitle )
 				{
 					<label class="wordmark">OVERSHOOT</label>
-					@if ( S.Latest is { } latest )
-					{
-						<div class="row primary continue" onclick=@( () => S.Load( latest, false ) )>
-							<img src="@Picture( latest.Preset )" />
-							<div class="stack">
-								<label class="name">@($"Continue {latest.Name}")</label>
-								<label class="when">@When( latest.Saved )</label>
+					<div class="body">
+						@if ( S.Latest is { } latest )
+						{
+							<div class="row primary continue" onclick=@( () => S.Load( latest, false ) )>
+								<img src="@Picture( latest.Preset )" />
+								<div class="stack">
+									<label class="name">@($"Continue {latest.Name}")</label>
+									<label class="when">@When( latest.Saved )</label>
+								</div>
 							</div>
-						</div>
-					}
-					<div class="row @(S.Latest == null ? "primary" : "")" onclick=@( () => Go( Page.New ) )><label>New world</label></div>
-					@if ( S.Saves.Count > 0 )
-					{
-						<div class="row" onclick=@( () => Go( Page.Saved ) )><label>My worlds</label></div>
-					}
-					<div class="row" onclick=@( () => S.OpenFriends() )><label>Join a friend</label></div>
-					<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
-					@if ( !Application.IsEditor )
-					{
-						<div class="row" onclick=@Quit><label>Quit</label></div>
-					}
+						}
+						<div class="row @(S.Latest == null ? "primary" : "")" onclick=@( () => Go( Page.New ) )><label>New world</label></div>
+						@if ( S.Saves.Count > 0 )
+						{
+							<div class="row" onclick=@( () => Go( Page.Saved ) )><label>My worlds</label></div>
+						}
+						<div class="row" onclick=@( () => S.OpenFriends() )><label>Join a friend</label></div>
+						<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
+						@if ( !Application.IsEditor )
+						{
+							<div class="row" onclick=@Quit><label>Quit</label></div>
+						}
+					</div>
 				}
 				else if ( S.SaveFailed )
 				{
@@ -159,18 +167,20 @@
 					{
 						<label class="note people">@People</label>
 					}
-					<div class="row primary" onclick=@( () => S.Resume() )><label>Resume</label></div>
-					@if ( S.CanInvite )
-					{
-						<div class="row" onclick=@( () => S.OpenFriends() )><label>Invite friends</label></div>
-					}
-					else if ( S.Host && !S.Online )
-					{
-						<div class="row @(S.Opening ? "waiting" : "")" onclick=@( () => S.OpenToFriends() )><label>@(S.Opening ? "Opening to friends…" : "Open to friends")</label></div>
-					}
-					<div class="row" onclick=@( () => Go( Page.Controls ) )><label>Controls</label></div>
-					<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
-					<div class="row" onclick=@( () => S.Leave() )><label>@(S.Host ? "Leave and save" : "Leave")</label></div>
+					<div class="body">
+						<div class="row primary" onclick=@( () => S.Resume() )><label>Resume</label></div>
+						@if ( S.CanInvite )
+						{
+							<div class="row" onclick=@( () => S.OpenFriends() )><label>Invite friends</label></div>
+						}
+						else if ( S.Host && !S.Online )
+						{
+							<div class="row @(S.Opening ? "waiting" : "")" onclick=@( () => S.OpenToFriends() )><label>@(S.Opening ? "Opening to friends…" : "Open to friends")</label></div>
+						}
+						<div class="row" onclick=@( () => Go( Page.Controls ) )><label>Controls</label></div>
+						<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
+						<div class="row" onclick=@( () => S.Leave() )><label>@(S.Host ? "Leave and save" : "Leave")</label></div>
+					</div>
 				}
 
 				@if ( Problem.Length > 0 )
@@ -198,7 +208,7 @@
 	{
 		("Move", new[]
 		{
-			("WASD", "Move"), ("Space", "Jump"), ("Shift", "Run"), ("Ctrl", "Crouch"), ("E", "Drive, use boombox"),
+			("WASD", "Move"), ("Space", "Jump"), ("Shift", "Run"), ("Ctrl", "Crouch"), ("E", "Use boombox"),
 			("G", "Set run start"), ("T", "Restart run")
 		}),
 		("Build", new[]
@@ -206,9 +216,10 @@
 			("Tab", "All parts"), ("1–9", "Take a part"), ("Click", "Place"), ("Right click", "Cancel"), ("R", "Rotate"),
 			("B", "Move parts"), ("Shift drag", "Select a group"), ("C", "Copy"), ("X", "Remove"), ("Z", "Undo")
 		}),
-		("Overhead and buggy", new[]
+		("Overhead", new[]
 		{
-			("F", "Overhead, and back"), ("WASD", "Pan or drive"), ("Middle drag", "Turn the view"), ("Wheel", "Zoom"), ("Q", "Buggy camera")
+			("F", "Overhead, and back"), ("WASD", "Pan"), ("Q or E", "Turn"), ("Middle drag", "Look around"),
+			("Wheel", "Zoom"), ("Ctrl + wheel", "Build height"), ("Space", "Drop in")
 		})
 	};
 

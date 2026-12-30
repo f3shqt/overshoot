@@ -24,11 +24,11 @@ Read this first, then `Docs/INTERFACE.md` for the menus and `Docs/Movement-Sandb
   broadcasts. Every machine calls `Course.Apply` in the same order, which raises `Course.Applied`. Undo is `Change.Inverse()`.
 - New parts in a request use negative IDs. A move is Removed + Added with the same positive ID.
 - Everything visible is built locally from the records (`NetworkMode.Never`). Networked objects are only: `Rider` (one per player, owner
-  moves it), `Link` + `RadioLink` (host object) and one `Buggy` per buggy part.
+  moves it) and `Link` + `RadioLink` (host object).
 - Rider object components, all added by Session before NetworkSpawn: PlayerController, Rider, RiderMove, RiderRadio. Tag `player`.
 - `Session.Control` is true when the player has keyboard and mouse. Read game input only while it is true (panels handle their own).
   `Rider` already sets UseInputControls / UseLookControls every frame and finds `AimObject` / `AimPiece` for E interactions.
-- HUD shows one contextual line: Buggy.Hint, else Radio.Hint, else Builder.Hint. A few words, `E  Drive   ·   T  Restart` style.
+- HUD shows one contextual line: Radio.Hint, else Builder.Hint. A few words, keys joined with `   ·   `.
 - Input actions are in `ProjectSettings/Input.config`: Forward.. Jump Run Duck Attack1 Attack2 Use(E) Slot1-9 SlotPrev/Next Rotate(R) Palette(Tab)
   BuildTool(B) Duplicate(C) Delete(X) Undo(Z) Restart(T) SetStart(G) CameraMode(Q) Menu Chat Voice.
 - Save root `overshoot/worlds`, music `overshoot/music`, both in FileSystem.Data.

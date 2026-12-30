@@ -1,6 +1,6 @@
 namespace Overshoot;
 
-/// <summary>The one set of rules for strips, pads and plates. The runner and the buggy both use it.</summary>
+/// <summary>The one set of rules for strips, pads and plates.</summary>
 public static class Pads
 {
 	public const float StripGain = 240, StripFloor = 560, StripCap = 1800;

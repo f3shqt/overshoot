@@ -3,7 +3,7 @@ namespace Overshoot;
 public enum PieceKind : byte
 {
 	Block, HalfBlock, Wedge, LongRamp, Deck, SmallBank, SurfBank, BankedTurn,
-	BoostStrip, JumpPad, LaunchPad, Rebound, Boombox, Buggy
+	BoostStrip, JumpPad, LaunchPad, Rebound, Boombox
 }
 
 public enum PieceGroup { Structure, Movement, Extras }
@@ -29,7 +29,7 @@ public sealed class PieceInfo
 	public Vector3 Size { get; init; }
 	/// <summary>Mounts to any face, at any angle. Never blocks movement. Triggers on contact.</summary>
 	public bool Pad { get; init; }
-	/// <summary>Stands on a surface (boombox, buggy) instead of snapping to the building grid.</summary>
+	/// <summary>Stands on a surface instead of snapping to the building grid.</summary>
 	public bool Prop { get; init; }
 	public bool Structure => !Pad && !Prop;
 	/// <summary>Rises along +X. Zero for level parts.</summary>
@@ -55,8 +55,7 @@ public sealed class PieceInfo
 		Plate( PieceKind.JumpPad, "Jump pad", "jump_pad", 60, 60 ),
 		Plate( PieceKind.LaunchPad, "Launch pad", "launch_pad", 60, 60 ),
 		Plate( PieceKind.Rebound, "Rebound plate", "rebound", 100, 100 ),
-		Prop_( PieceKind.Boombox, "Boombox", "boombox", 16, 30, 19 ),
-		Prop_( PieceKind.Buggy, "Buggy", "buggy", 80, 50, 72 )
+		Prop_( PieceKind.Boombox, "Boombox", "boombox", 16, 30, 19 )
 	};
 
 	static PieceInfo Solid( PieceKind kind, string name, string icon, float x, float y, float z ) => new()

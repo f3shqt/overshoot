@@ -12,10 +12,10 @@ Use this board to match Orebound’s low-poly art in the new s&box game. The nin
 | ![Short ramp](references/ramp.png) | ![Long ramp](references/long_ramp.png) | ![Surf ramp](references/surf_ramp.png) |
 | 50″ run, 25″ rise | 150″ run, 75″ rise | 100″ run, 125″ rise |
 
-| Rover | Boombox | Crew helmet |
-|:--:|:--:|:--:|
-| ![Rover](references/rover.png) | ![Boombox](references/boombox.png) | ![Helmet](references/hat_beacon.png) |
-| Exposed wheels, steel rails | Twin cones, compact handles | Chunky shell, warm lamp |
+| Boombox | Crew helmet |
+|:--:|:--:|
+| ![Boombox](references/boombox.png) | ![Helmet](references/hat_beacon.png) |
+| Twin cones, compact handles | Chunky shell, warm lamp |
 
 ## At player height
 
@@ -27,7 +27,7 @@ Use this earlier capture for the horizon, colour, cloud shapes and daylight. The
 
 - Use the project’s linear RGB palette for the meshes. The marine paint is `(0.095, 0.210, 0.176)`. The lighter movement markings use amber `#FFB735` and mint `#75FFD1` in the procedural models. Keep the decks matte in daylight.
 - Both standard ramps climb at 26.57° along +X. The 51.34° surf bank rises along +X and carries a rider across the face along ±Y. Keep the rider’s path clear of trim and collision seams.
-- The rover mesh measures 76 × 44 × 47 inches. The placement envelope is 80 × 50 × 72. The boombox mesh measures 30 × 15 × 19 inches, with a 30 × 16 × 19 placement envelope. Use the model at its native scale.
+- The boombox mesh measures 30 × 15 × 19 inches, with a 30 × 16 × 19 placement envelope. Use the model at its native scale.
 
 ## Carry the style into new pieces
 

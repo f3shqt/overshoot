@@ -29,14 +29,23 @@ Menu {
 		justify-content: center;
 		background-color: $bg;
 		> * { flex-shrink: 0; }
+		// The middle of a page gives way and scrolls, so the title and the buttons always stay on screen.
+		> .body {
+			flex-shrink: 1;
+			min-height: 0;
+			flex-direction: column;
+			overflow-y: scroll;
+			pointer-events: all;
+			> * { flex-shrink: 0; }
+		}
 		&.medium { width: 720px; }
 		&.wide { width: 960px; }
 	}
 
 	.wordmark { font-size: 64px; font-weight: 900; margin-bottom: 32px; padding-left: 16px; }
-	.heading { font-size: 28px; font-weight: 800; margin-bottom: 24px; padding-left: 16px; }
+	.heading { font-size: 28px; font-weight: 800; margin-bottom: 24px; padding-left: 16px; white-space: normal; }
 	.note { font-size: 16px; color: $muted; padding-left: 16px; }
-	.people { margin-top: -16px; margin-bottom: 24px; }
+	.people { margin-top: -16px; margin-bottom: 24px; white-space: normal; }
 	.problem { font-size: 16px; color: $bad; padding-left: 16px; margin-top: 16px; white-space: normal; }
 	.name { font-weight: 700; }
 	.when { font-size: 16px; color: $muted; }
@@ -98,13 +107,7 @@ Menu {
 	}
 	.choice { height: 48px; margin-top: 24px; padding-left: 16px; gap: 8px; }
 
-	.saves {
-		flex-direction: column;
-		flex-shrink: 1;
-		max-height: 784px;
-		overflow-y: scroll;
-		pointer-events: all;
-	}
+	.saves { flex-direction: column; }
 	.save {
 		flex-direction: column;
 		flex-shrink: 0;
@@ -125,6 +128,9 @@ Menu {
 		gap: 8px;
 		padding: 0 16px 16px 16px;
 		.button { height: 40px; padding: 0 15px; font-size: 16px; flex-shrink: 0; }
+		.note { flex-shrink: 0; white-space: nowrap; }
+		// A long world name gives way, never the way out.
+		.danger { flex-shrink: 1; min-width: 0; label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 		.plain { border-color: rgba(0, 0, 0, 0); padding: 0 11px; &:hover { border-color: $accent; } }
 	}
 	.entry {

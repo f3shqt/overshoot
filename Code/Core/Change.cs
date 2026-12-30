@@ -7,7 +7,7 @@ public readonly record struct GroundEdit( int Vertex, short Before, short After 
 
 /// <summary>Every edit to a course is one of these: placing, moving, removing, digging, clearing rocks and undo.
 /// In a request, new parts have negative IDs and the host numbers them. A moved part appears in Removed and in
-/// Added with the same positive ID, so its speaker group or vehicle survives the move.</summary>
+/// Added with the same positive ID, so its speaker group survives the move.</summary>
 public sealed class Change
 {
 	public Piece[] Removed { get; init; } = Array.Empty<Piece>();

@@ -14,7 +14,7 @@ public sealed record BuildItem( string Key, string Name, string Fact, string Gro
 		new( "restore", "Restore", "Also brings back cleared rocks", "Ground", Tool: GroundTool.Restore )
 	} ).ToArray();
 
-	public static readonly string[] Defaults = { "boost_strip", "long_ramp", "jump_pad", "launch_pad", "block", "deck", "surf_bank", "boombox", "buggy" };
+	public static readonly string[] Defaults = { "boost_strip", "long_ramp", "jump_pad", "launch_pad", "block", "deck", "surf_bank", "boombox", "banked_turn" };
 
 	public static BuildItem Find( string key ) => All.FirstOrDefault( i => i.Key == key );
 
@@ -34,7 +34,6 @@ public sealed record BuildItem( string Key, string Name, string Fact, string Gro
 		PieceKind.LaunchPad => $"At least {Pads.LaunchFloor:0} speed forward, {Lift( Pads.LaunchLift ):0} up",
 		PieceKind.Rebound => $"Sends you back at {Pads.ReboundPush:0} or faster",
 		PieceKind.Boombox => "Press E on it to play your library",
-		PieceKind.Buggy => "Seats 2",
 		_ => ""
 	}, p.Group.ToString(), Kind: p.Kind );
 }

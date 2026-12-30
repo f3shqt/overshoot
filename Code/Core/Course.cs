@@ -12,7 +12,7 @@ public sealed class Course
 	public IReadOnlySet<int> HiddenScenery => hidden;
 	public int Revision { get; private set; }
 	public int NextId { get; private set; } = 1;
-	/// <summary>Raised after the records changed. Visuals, vehicles, speakers and riders react to this.</summary>
+	/// <summary>Raised after the records changed. Visuals, speakers and riders react to this.</summary>
 	public event Action<Change> Applied;
 	readonly Dictionary<int, Piece> pieces = new();
 	readonly HashSet<int> hidden = new();
@@ -62,7 +62,11 @@ public sealed class Course
 	/// <summary>How far one vertex may move without burying or undermining a build. Heights in inches.</summary>
 	public (float Low, float High) VertexRange( int x, int y )
 	{
-		float now = Ground.Height( x, y ), low = Ground.MinHeight, high = Ground.MaxHeight;
+		float now = Ground.Height( x, y ), high = Ground.MaxHeight;
+		// Stop well above the depth where riders are fetched back, or standing in a pit counts as falling. The natural
+		// ground is always allowed, so the sea bed can be restored.
+		float floor = MathF.Max( Preset.KillZ + 120, (Preset.Water ?? float.MinValue) - 100 );
+		float low = MathF.Min( MathF.Max( Ground.MinHeight, floor ), MathF.Min( now, Ground.Base( x, y ) ) );
 		var at = new Vector3( Ground.X( x ), Ground.X( y ), 0 );
 		var area = new BBox( new Vector3( at.x - Ground.Cell + 1, at.y - Ground.Cell + 1, -20000 ), new Vector3( at.x + Ground.Cell - 1, at.y + Ground.Cell - 1, 20000 ) );
 		foreach ( var p in Near( area ) )
@@ -77,11 +81,12 @@ public sealed class Course
 	}
 
 	/// <summary>Null when the change is allowed, otherwise a few words for the player.
-	/// Bodies are the world boxes of riders and vehicles that must not be trapped.</summary>
+	/// Bodies are the world boxes of riders that must not be trapped.</summary>
 	public string Check( Change change, IReadOnlyList<BBox> bodies = null )
 	{
 		if ( change == null || change.Empty ) return "Nothing to change";
 		if ( change.Added.Length > Change.MaxPieces || change.Removed.Length > Change.MaxPieces ) return "Too many pieces at once";
+		if ( change.Terrain.Length > Change.MaxTerrain || change.Hidden.Length > Change.MaxScenery || change.Shown.Length > Change.MaxScenery ) return "Too much ground at once";
 		var gone = new HashSet<int>();
 		foreach ( var p in change.Removed )
 			if ( !pieces.TryGetValue( p.Id, out var live ) || live != p || !gone.Add( p.Id ) ) return "Someone changed that first";

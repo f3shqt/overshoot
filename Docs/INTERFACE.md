@@ -36,7 +36,7 @@ Menus have to make sense at a glance and never feel generic. These rules apply t
 | New world | Which place? | Four large pictures with names. Picking one shows two buttons: Host for friends (amber), Play solo |
 | My worlds | Which save? | Rows: picture, name, when. The selected row shows Host for friends, Play solo, Rename, Copy, Delete |
 | Pause | What did I stop for? | Resume (amber), Invite friends / Open to friends, Controls, Settings, Leave and save. Who is here, as names. Nothing about autosave unless a save failed |
-| Controls | Which key? | Three short groups: Move, Build, Overhead and buggy. Key then two or three words |
+| Controls | Which key? | Three short groups: Move, Build, Overhead. Key then two or three words |
 | Parts (Tab) | Which part? | Part pictures in groups with names, hotbar below. Name and one useful fact on hover (`Climbs 75 over 150`), nothing else |
 | On foot | How fast, what is in my hand? | Dot, hotbar, speed, one hint line while it matters. The hint goes away once the player has done that thing three times |
 | Overhead (F) | What are we building? | Parts along the bottom, tools beside them, friends at the top left, `Back to my rider` (amber) |

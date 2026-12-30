@@ -12,10 +12,9 @@ Two placeholder clips currently cover all of these.
 | File | When it plays | Length | Versions |
 | --- | --- | --- | --- |
 | `part_place` | A part snaps into place. The most heard sound in the game. Firm, satisfying clunk | 0.2 to 0.4 s | 4 |
-| `boost_strip` | Running or driving over a speed strip. Quick forward zip that still sounds good three in a row | 0.3 to 0.5 s | 3 |
+| `boost_strip` | Running over a speed strip. Quick forward zip that still sounds good three in a row | 0.3 to 0.5 s | 3 |
 | `jump_pad` | Straight up. Springy, rising | 0.4 to 0.7 s | 2 |
 | `launch_pad` | Thrown forward. Heavier than the jump pad, like a catapult letting go | 0.5 to 0.8 s | 2 |
-| `buggy_land` | The buggy comes down on its suspension | 0.3 to 0.6 s | 3 |
 
 ## 2. Moving
 
@@ -30,18 +29,7 @@ Two placeholder clips currently cover all of these.
 | `rebound` | Bouncing off a wall plate. Rubbery thump | 0.3 to 0.5 s | 2 |
 | `restart` | Going back to the start of a run. Tiny and quick, heard constantly | 0.2 to 0.3 s | 1 |
 
-## 3. Buggy
-
-| File | When it plays | Length | Versions |
-| --- | --- | --- | --- |
-| `buggy_idle_loop` | Sitting still. Small, characterful motor | 2 to 4 s loop | 1 |
-| `buggy_drive_loop` | Driving. Steady revs, the game changes the pitch | 2 to 4 s loop | 1 |
-| `buggy_roll_loop` | Tyres on the ground | 2 to 4 s loop | 1 |
-| `buggy_skid_loop` | Sliding sideways | 1 to 3 s loop | 1 |
-| `buggy_enter`, `buggy_exit` | Getting in and out | 0.3 to 0.6 s | 1 each |
-| `buggy_bump` | Hitting something | 0.2 to 0.5 s | 3 |
-
-## 4. Building
+## 3. Building
 
 | File | When it plays | Length | Versions |
 | --- | --- | --- | --- |
@@ -51,7 +39,7 @@ Two placeholder clips currently cover all of these.
 | `part_blocked` | It does not fit there. Dull and gentle, never a buzzer | 0.1 to 0.2 s | 1 |
 | `ground_edit` | Raising, lowering or flattening ground. Earth and gravel | 0.3 to 0.5 s | 3 |
 
-## 5. Nice to have
+## 4. Nice to have
 
 | File | When it plays | Length |
 | --- | --- | --- |
