@@ -26,18 +26,22 @@
 	}
 	@if ( B.IsValid() )
 	{
-		<div class="bar" @ref="bar">
-			<div class="tabs">
+		<div class="bar">
+			<div class="tabs" @ref="tabs">
 				@foreach ( var (name, picture) in Tabs )
 				{
 					var tab = name;
-					<div class="tab @(open == tab ? "open" : "")" @key="tab" onclick=@( () => open = tab )>
+					<div class="tab @(open == tab ? "open" : "")" @key="tab" onclick=@( () => Open( tab ) )>
 						<img src="@($"/ui/kit/{picture}.png")" />
 						<label>@tab</label>
 					</div>
 				}
+				@if ( hover != null )
+				{
+					<label class="called">@BuildItem.Find( hover )?.Name</label>
+				}
 			</div>
-			<div class="tray">
+			<div class="tray" @ref="tray">
 				<div class="parts">
 					@foreach ( var item in BuildItem.All.Where( i => i.Group == open ) )
 					{
@@ -49,10 +53,6 @@
 							@if ( slot >= 0 )
 							{
 								<label class="number">@(slot + 1)</label>
-							}
-							@if ( hover == key )
-							{
-								<label class="called">@item.Name</label>
 							}
 						</div>
 					}
@@ -86,7 +86,7 @@
 	/// <summary>Stays as it was the next time the bar opens.</summary>
 	static string open = "Structure";
 
-	Panel bar, friends;
+	Panel tabs, tray, friends;
 	string hover, followed;
 
 	Builder B => Builder.Current;
@@ -113,6 +113,12 @@
 		else B.Take( key );
 	}
 
+	void Open( string tab )
+	{
+		open = tab;
+		hover = null;
+	}
+
 	void Drop()
 	{
 		if ( Editor?.Dropping == true ) Editor.Exit();
@@ -127,7 +133,7 @@
 	public override void Tick()
 	{
 		base.Tick();
-		OverheadEditor.OverPanel = Over( bar ) || Over( friends );
+		OverheadEditor.OverPanel = Over( tray ) || Any( tabs ) || Any( friends );
 		// A number key can take a part from a group that is not open.
 		var held = B.IsValid() ? B.HeldItem : "";
 		if ( held == followed ) return;
@@ -136,6 +142,9 @@
 	}
 
 	static bool Over( Panel panel ) => panel.IsValid() && panel.IsVisible && panel.Box.Rect.IsInside( Mouse.Position );
+
+	/// <summary>The gaps beside a row's own buttons still belong to the world.</summary>
+	static bool Any( Panel row ) => row.IsValid() && row.Children.Any( Over );
 
 	public override void OnDeleted()
 	{

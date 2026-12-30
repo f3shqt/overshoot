@@ -56,6 +56,15 @@ OverheadBar {
 		&.open { background-color: $bg; color: $text; }
 	}
 
+	// The name of the part under the mouse. A fixed place, so it never covers a tab.
+	.called {
+		height: 32px;
+		padding: 0 12px;
+		align-items: center;
+		background-color: $plate;
+		border-radius: 4px;
+	}
+
 	.tray {
 		height: 96px;
 		padding: 8px;
@@ -83,17 +92,7 @@ OverheadBar {
 		width: 76px;
 		img { width: 72px; height: 54px; object-fit: contain; }
 		.number { position: absolute; left: 4px; top: 0; color: $muted; }
-		.called {
-			position: absolute;
-			left: 50%;
-			bottom: 84px;
-			transform: translateX( -50% );
-			height: 32px;
-			padding: 0 12px;
-			align-items: center;
-			background-color: $panel;
-			border-radius: 4px;
-		}
+
 	}
 
 	.tools { gap: 4px; flex-shrink: 0; }

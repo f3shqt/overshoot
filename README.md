@@ -3,8 +3,7 @@
 A movement sandbox for up to four friends, made in [s&box](https://sbox.game). Snap a line together, carry speed down a bank,
 hit a jump, miss the roof, try again.
 
-**Early work in progress.** Running, surfing, pads and building exist. The buggy and the overhead build mode are still being written,
-and playing together has not been tested yet.
+**Early work in progress.** Everything is in, but driving, the overhead build mode and playing together have barely been tested.
 
 ## Get it running
 
@@ -25,7 +24,8 @@ and playing together has not been tested yet.
 | B | Select parts to move. Shift adds more |
 | C, X, Z | Duplicate, remove, undo |
 | G, T | Set the start of your run, go back to it |
-| E | Use a boombox |
+| E | Drive a buggy, use a boombox |
+| F | Build from overhead and back. WASD moves, wheel zooms, middle mouse turns, Space drops you in at the mouse |
 | Esc | Menu |
 
 ## Working on it

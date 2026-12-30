@@ -263,7 +263,7 @@ public sealed class PresenceView : Component
 		if ( !line ) { sight?.Hide(); return; }
 		sight ??= new( GameObject, "Sight line" );
 		float middle = ((eye + point) / 2 - mine).Length;
-		sight.Draw( new[] { eye, point }, colour.WithAlpha( .5f * there ), Width( middle, 2 ), middle, .06f );
+		sight.Draw( new[] { eye, point }, colour.WithAlpha( .6f * there ), Width( middle, 3 ), middle, .22f );
 	}
 
 	static float Distance( Vector3 p, Vector3 a, Vector3 b )

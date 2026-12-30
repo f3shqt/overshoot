@@ -95,7 +95,7 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 		if ( !view.IsValid() ) view = RiderView.Attach( rider );
 		Watch();
 		var session = Session.Current;
-		if ( session.IsValid() && session.Control && !rider.Vehicle.IsValid() )
+		if ( session.IsValid() && session.Control && !BuildView.Overhead && !rider.Vehicle.IsValid() )
 		{
 			if ( Input.Pressed( "SetStart" ) ) SetStart();
 			if ( Input.Pressed( "Restart" ) ) Restart();

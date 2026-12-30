@@ -259,7 +259,12 @@ public sealed class OverheadEditor : Component, ICameraModifier
 				else if ( Input.Pressed( "Attack1" ) ) { Drop(); if ( !active ) return; }
 			}
 			// Space, not T. T restarts the run on foot, so here it would sound like going back to the start.
-			else if ( Input.Pressed( "Jump" ) ) { Drop(); if ( !active ) return; }
+			else if ( Input.Pressed( "Jump" ) )
+			{
+				Drop();
+				// The same key must not make them hop on arrival.
+				if ( !active ) { Input.Clear( "Jump" ); return; }
+			}
 			if ( !Dropping && Input.Down( "Duck" ) && Input.MouseWheel.y != 0 ) Raise( Input.MouseWheel.y > 0 ? 1 : -1 );
 		}
 		Figure( session.Local, spot );
