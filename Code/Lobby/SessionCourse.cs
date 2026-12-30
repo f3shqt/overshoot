@@ -31,7 +31,7 @@ public sealed partial class Session
 	{
 		// Decode refuses longer lists, so they must never be sent out.
 		if ( request.Hidden.Length > Change.MaxScenery || request.Shown.Length > Change.MaxScenery ) return "Too many rocks at once";
-		if ( Course.Check( request, Bodies( request ).ToArray() ) is { } problem ) return problem;
+		if ( Course.Check( request, Bodies().ToArray() ) is { } problem ) return problem;
 		var change = Course.Number( request, author );
 		int revision = Course.Revision + 1;
 		// Send before applying. A listener may submit another change, which must go out after this one.
@@ -45,14 +45,11 @@ public sealed partial class Session
 		return null;
 	}
 
-	/// <summary>World boxes of riders and vehicles. A change may not bury any of them.</summary>
-	/// <param name="change">A buggy moved by this change does not block its own new place.</param>
-	public IEnumerable<BBox> Bodies( Change change = null )
+	/// <summary>World boxes of riders. A change may not bury any of them.</summary>
+	public IEnumerable<BBox> Bodies()
 	{
-		foreach ( var buggy in Scene.GetAll<Buggy>() )
-			if ( change == null || !change.Removed.Any( p => p.Id == buggy.PieceId ) ) yield return buggy.Body;
 		foreach ( var rider in Scene.GetAll<Rider>() )
-			if ( rider.Controller.IsValid() && !rider.Vehicle.IsValid() ) yield return rider.Body;
+			if ( rider.Controller.IsValid() ) yield return rider.Body;
 	}
 
 	// ---- Host side of joining
@@ -141,8 +138,7 @@ public sealed partial class Session
 		var guest = guests.FirstOrDefault( g => g.Peer.Id == connection.Id );
 		if ( guest == null ) return;
 		guests.Remove( guest );
-		// Free the seat and stop the music first. The engine may already have removed the rider itself.
-		Buggy.Forget( guest.Slot );
+		// Stop the music first. The engine may already have removed the rider itself.
 		Radio.Current?.Forget( guest.Slot );
 		foreach ( var rider in Scene.GetAll<Rider>().Where( r => r.Slot == guest.Slot ).ToArray() ) rider.GameObject.Destroy();
 		if ( guest.Spawned ) Notify( $"{guest.Name} left" );

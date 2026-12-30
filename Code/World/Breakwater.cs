@@ -77,8 +77,6 @@ internal static class Breakwater
 		}
 		var (start, heading) = Spawn;
 		var turn = Rotation.FromYaw( heading );
-		var bay = start + turn * new Vector3( 60, -170, 0 );
-		kit.Lay( PieceKind.Buggy, bay.x, bay.y, heading );
 		var tune = start + turn * new Vector3( 170, 175, 0 );
 		kit.Lay( PieceKind.Boombox, tune.x, tune.y, heading + 215 );
 

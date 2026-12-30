@@ -85,7 +85,7 @@ internal sealed class Trail
 	public float Length => along[^1];
 	public IReadOnlyList<Vector3> Points => points;
 
-	/// <summary>Soften spreads each corner out, so a bend has one wide radius that a fast car can hold.</summary>
+	/// <summary>Soften spreads each corner out, so a bend has one wide radius that a fast runner can hold.</summary>
 	public Trail( bool closed, int soften, params Vector3[] knots )
 	{
 		int n = knots.Length, spans = closed ? n : n - 1;

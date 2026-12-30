@@ -24,11 +24,9 @@ internal static class Yard
 	{
 		var kit = new Parts( ground );
 		float s = Start;
-		kit.Add( PieceKind.Buggy, new( s + 60, -230, 0 ) );
 		kit.Add( PieceKind.Boombox, new( s + 190, 185, 0 ), 215 );
 
-		// Three strips, the ramp, and a row of jump pads right behind its lip. The buggy leaves the ground there,
-		// so pads any farther in would pass under it.
+		// Three strips, the ramp, and a row of jump pads right behind its lip.
 		kit.Strips( s + 350, 0, 0, 3 );
 		foreach ( int side in new[] { -50, 50 } ) kit.Add( PieceKind.LongRamp, new( s + 675, side, 0 ) );
 		var decks = kit.Platform( s + 750, -100, 1, 1, 0, 75 );
@@ -66,10 +64,6 @@ internal static class Yard
 		for ( float x = Start + 3200; x < 1100; x += 500 )
 			foreach ( int side in new[] { -1, 1 } ) Bar( x, 290 * side, 14, 110, Facets.Shade( Paint.Ivory, -8 ) );
 		for ( float x = Start + 3400; x < 1000; x += 250 ) Bar( x, 0, 110, 12 );
-		// Parking bay for the buggy.
-		var amber = new Color32( 210, 146, 56, 255 );
-		Bar( Start + 60, -270, 150, 8, amber );
-		Bar( Start - 15, -230, 8, 88, amber );
 		return list.ToArray();
 	}
 

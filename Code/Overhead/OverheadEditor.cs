@@ -16,7 +16,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	/// <summary>Set by the bar: the mouse is on the interface.</summary>
 	internal static bool OverPanel { get; set; }
 
-	/// <summary>After the rider's own view, vehicles and everything else.</summary>
+	/// <summary>After the rider's own view and everything else.</summary>
 	int ICameraModifier.CameraOrder => 300;
 
 	bool active;
@@ -71,7 +71,6 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( active || !session.IsValid() || !session.Control || !session.Local.IsValid() || !session.Camera.IsValid() ) return;
 		waiting = false;
 		var rider = session.Local;
-		if ( rider.Vehicle.IsValid() ) { session.Notify( "Get out of the buggy first" ); return; }
 		if ( !rider.Controller.IsOnGround )
 		{
 			// Most jumps are over in a moment. Anyone still falling after that is told why nothing happened.
@@ -196,7 +195,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		return aim.Hit ? Landing.Find( course, aim.Point, Empty ) : null;
 	}
 
-	/// <summary>Rocks, trees, vehicles and friends are only in the scene.</summary>
+	/// <summary>Rocks, trees and friends are only in the scene.</summary>
 	bool Empty( Vector3 feet )
 	{
 		var body = new BBox( feet + new Vector3( -16, -16, 1 ), feet + new Vector3( 16, 16, 72 ) );
@@ -237,7 +236,6 @@ public sealed class OverheadEditor : Component, ICameraModifier
 			Figure( session.Local, null );
 			return;
 		}
-		if ( session.Local.Vehicle.IsValid() ) { Leave(); return; }
 
 		bool control = session.Control;
 		if ( control && Input.Pressed( "Overhead" ) ) { Leave(); return; }
@@ -382,7 +380,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		}
 	}
 
-	/// <summary>The local suit is never drawn on foot. From above, the rider stands where they were left. While
+	/// <summary>The controller hides the local body on foot. From above, the rider stands where they were left. While
 	/// dropping in, they hang from the mouse.</summary>
 	void Figure( Rider rider, Vector3? spot )
 	{
@@ -395,12 +393,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( !figure.IsValid() )
 		{
 			figure = Kit.Child( Props, "My rider", Vector3.Zero, Rotation.Identity );
-			var body = Kit.Place( figure, "crew_body", Vector3.Zero, Rotation.Identity );
-			Kit.Place( body, "crew_arm_l", new Vector3( 0, 10.8f, 48.5f ), Rotation.FromPitch( -4 ) );
-			Kit.Place( body, "crew_arm_r", new Vector3( 0, -10.8f, 48.5f ), Rotation.FromPitch( -4 ) );
-			Kit.Place( body, "hat_beacon", Vector3.Zero, Rotation.Identity );
-			Kit.Place( figure, "crew_leg_l", new Vector3( 0, 5.2f, 30 ), Rotation.Identity );
-			Kit.Place( figure, "crew_leg_r", new Vector3( 0, -5.2f, 30 ), Rotation.Identity );
+			Avatar.Create( figure, Connection.Local );
 		}
 		figure.Enabled = true;
 		figure.WorldPosition = spot is Vector3 at ? at : rider.WorldPosition;

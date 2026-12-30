@@ -11,12 +11,12 @@ public static class PieceArt
 	/// <summary>The part's drawn shape without any engine objects.</summary>
 	public static Facets Mesh( PieceKind kind ) => PieceShapes.Make( kind );
 
-	/// <summary>Collision is included for structures. The boombox and buggy are imported models.</summary>
+	/// <summary>Collision is included for structures. The boombox is an imported model.</summary>
 	public static Model ModelFor( PieceKind kind )
 	{
 		if ( models.TryGetValue( kind, out var model ) && model is { IsError: false } ) return model;
 		var info = PieceInfo.Of( kind );
-		if ( info.Prop ) model = Model.Load( kind == PieceKind.Boombox ? "models/factory/boombox.vmdl" : "models/factory/haul_rover.vmdl" );
+		if ( info.Prop ) model = Model.Load( "models/factory/boombox.vmdl" );
 		else
 		{
 			var builder = Model.Builder.AddMesh( Mesh( kind ).Mesh() );
@@ -37,7 +37,7 @@ public static class PieceArt
 	/// <summary>The boombox was modelled facing right. Its speakers belong on +X like everything else in the kit.</summary>
 	static Rotation Facing( PieceKind kind ) => kind == PieceKind.Boombox ? Rotation.FromYaw( 90 ) : Rotation.Identity;
 
-	/// <summary>The local scene object for one record. A buggy gets an empty marker because the vehicle is networked.</summary>
+	/// <summary>The local scene object for one record.</summary>
 	public static GameObject Build( GameObject parent, Piece piece )
 	{
 		var info = piece.Info;
@@ -45,7 +45,6 @@ public static class PieceArt
 		root.Tags.Add( "piece" );
 		if ( info.Pad ) root.Tags.Add( "pad" );
 		root.AddComponent<PieceTag>().Piece = piece.Id;
-		if ( piece.Kind == PieceKind.Buggy ) return root;
 
 		var body = info.Prop ? Kit.Child( root, "Body", Vector3.Zero, Facing( piece.Kind ) ) : root;
 		var draw = body.AddComponent<ModelRenderer>();
@@ -59,7 +58,7 @@ public static class PieceArt
 			hull.Static = true;
 			return root;
 		}
-		// The trigger on a pad is only for aiming. Riders and vehicles test pads against the records.
+		// The trigger on a pad is only for aiming. Riders test pads against the records.
 		var box = root.AddComponent<BoxCollider>();
 		box.Center = Vector3.Up * (info.Size.z / 2);
 		box.Scale = info.Size;

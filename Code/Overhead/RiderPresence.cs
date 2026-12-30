@@ -19,7 +19,7 @@ public sealed class RiderPresence : Component
 	/// <summary>Seconds since their view last changed.</summary>
 	public float Still => sinceMoved;
 	/// <summary>A few words for the friends list, or empty.</summary>
-	public string Doing => Rider.IsValid() && Rider.Vehicle.IsValid() ? "Riding" : State.Doing;
+	public string Doing => State.Doing;
 
 	readonly PresencePace pace = new();
 	// Twelve a second is what an honest sender uses.
@@ -76,7 +76,7 @@ public sealed class RiderPresence : Component
 	{
 		var session = Session.Current;
 		var builder = Builder.Current;
-		if ( !session.IsValid() || session.Course == null || !session.Playing || !session.Camera.IsValid() || !builder.IsValid() || Rider.Vehicle.IsValid() ) return PresenceState.Nothing;
+		if ( !session.IsValid() || session.Course == null || !session.Playing || !session.Camera.IsValid() || !builder.IsValid() ) return PresenceState.Nothing;
 		bool overhead = BuildView.Overhead;
 		if ( !overhead && !builder.Building && !watched ) return PresenceState.Nothing;
 

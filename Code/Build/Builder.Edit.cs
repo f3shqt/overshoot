@@ -15,14 +15,11 @@ public sealed partial class Builder
 	int boxPiece;
 	Vector3 boxFrom;
 
-	/// <summary>The part under the crosshair, plates and props included. A buggy is found where it stands now.</summary>
+	/// <summary>The part under the crosshair, plates and props included.</summary>
 	int Hovered()
 	{
 		var eye = Eye;
-		var aim = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach, p => p.Kind != PieceKind.Buggy );
-		var hit = Traced();
-		if ( hit.Hit && hit.GameObject.IsValid() && hit.GameObject.Components.GetInAncestorsOrSelf<Buggy>() is { } buggy && (!aim.Hit || hit.Distance < aim.Distance) )
-			return course.Find( buggy.PieceId ) != null ? buggy.PieceId : 0;
+		var aim = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach );
 		if ( AimedRock( out _, out float distance ) >= 0 && (!aim.Hit || distance < aim.Distance) ) return 0;
 		return aim.Piece;
 	}
@@ -204,7 +201,7 @@ public sealed partial class Builder
 				{
 					recheck = .25f;
 					var change = Editing.Stamp( carried, placed, copying );
-					problem ??= course.Check( change, session.Bodies( change ).ToArray() );
+					problem ??= course.Check( change, session.Bodies().ToArray() );
 					plan = new() { Pieces = placed, Change = problem == null ? change : null, Problem = problem };
 					ShowGhosts( placed, _ => problem == null ? GhostLook.Selected : GhostLook.Invalid );
 				}

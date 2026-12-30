@@ -12,7 +12,7 @@ public sealed class Course
 	public IReadOnlySet<int> HiddenScenery => hidden;
 	public int Revision { get; private set; }
 	public int NextId { get; private set; } = 1;
-	/// <summary>Raised after the records changed. Visuals, vehicles, speakers and riders react to this.</summary>
+	/// <summary>Raised after the records changed. Visuals, speakers and riders react to this.</summary>
 	public event Action<Change> Applied;
 	readonly Dictionary<int, Piece> pieces = new();
 	readonly HashSet<int> hidden = new();
@@ -81,7 +81,7 @@ public sealed class Course
 	}
 
 	/// <summary>Null when the change is allowed, otherwise a few words for the player.
-	/// Bodies are the world boxes of riders and vehicles that must not be trapped.</summary>
+	/// Bodies are the world boxes of riders that must not be trapped.</summary>
 	public string Check( Change change, IReadOnlyList<BBox> bodies = null )
 	{
 		if ( change == null || change.Empty ) return "Nothing to change";

@@ -257,7 +257,7 @@ public sealed class PresenceView : Component
 		// Without a pin the name goes over the rider, but only from above. On foot the name tags do that.
 		var head = Source.Rider.WorldPosition + Vector3.Up * 88;
 		NameAt = show ? point + Vector3.Up * (scale * SurveyDrone.PinHeight + 2) : head;
-		NameAlpha = show ? pinSize : BuildView.Overhead && !Source.Rider.Vehicle.IsValid() ? .9f : 0;
+		NameAlpha = show ? pinSize : BuildView.Overhead ? .9f : 0;
 
 		bool line = state.Overhead && tell && !close && Distance( mine, eye, point ) > (BuildView.Overhead ? 260 : 90);
 		if ( !line ) { sight?.Hide(); return; }
@@ -280,7 +280,7 @@ public sealed class PresenceView : Component
 		if ( !Source.IsValid() || !Source.Rider.IsValid() || change.Author != Source.Rider.Slot ) return;
 		foreach ( var p in change.Added.Take( PresenceState.MaxParts ) )
 		{
-			if ( p.Kind == PieceKind.Buggy || flashes.Count >= PresenceState.MaxParts * 2 ) continue;
+			if ( flashes.Count >= PresenceState.MaxParts * 2 ) continue;
 			var shape = new Shape( GameObject, p.Kind );
 			shape.Root.WorldPosition = p.Position;
 			shape.Root.WorldRotation = p.Rotation;

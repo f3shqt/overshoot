@@ -80,7 +80,6 @@ internal static class Spillway
 	static IEnumerable<Piece> Starter( Ground ground )
 	{
 		var kit = new Parts( ground );
-		kit.Lay( PieceKind.Buggy, SpawnX + 60, -190, 0 );
 		kit.Lay( PieceKind.Boombox, SpawnX + 130, 200, 215 );
 		void Along( Trail trail, float at, int count, PieceKind kind = PieceKind.BoostStrip )
 		{
