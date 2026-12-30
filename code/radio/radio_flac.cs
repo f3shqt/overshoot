@@ -302,7 +302,7 @@ internal static class RadioFlac
 		{
 			int method = Get( 2 ), parts = 1 << Get( 4 );
 			int span = block / parts;
-			if ( method > 1 || span <= order || span * parts != block ) throw Invalid();
+			if ( method > 1 || span < order || span * parts != block ) throw Invalid();
 			int width = 4 + method;
 			int i = order;
 			for ( int end = span; end <= block; end += span )
