@@ -5,12 +5,13 @@ namespace Overshoot;
 /// <summary>Click or drag anywhere along it.</summary>
 public sealed class VolumeBar : Panel
 {
-	readonly Panel fill;
+	readonly Panel fill, thumb;
 
 	public VolumeBar()
 	{
 		AddChild<Panel>( "groove" );
 		fill = AddChild<Panel>( "fill" );
+		thumb = AddChild<Panel>( "thumb" );
 	}
 
 	void Follow()
@@ -35,6 +36,6 @@ public sealed class VolumeBar : Panel
 	public override void Tick()
 	{
 		base.Tick();
-		fill.Style.Width = Length.Percent( Radio.Current?.Volume ?? 0 );
+		fill.Style.Width = thumb.Style.Left = Length.Percent( Radio.Current?.Volume ?? 0 );
 	}
 }

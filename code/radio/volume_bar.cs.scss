@@ -1,0 +1,16 @@
+@import "/ui/theme.scss";
+
+VolumeBar {
+	position: relative;
+	height: 32px;
+	align-items: center;
+	cursor: pointer;
+	pointer-events: all;
+
+	.groove, .fill, .thumb { position: absolute; left: 0; pointer-events: none; }
+	.groove, .fill { height: 6px; border-radius: 3px; }
+	.groove { width: 100%; background-color: $edge; }
+	.fill { background-color: $accent; }
+	.thumb { width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; background-color: $text; }
+	&:hover .thumb { background-color: $accent; }
+}

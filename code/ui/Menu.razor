@@ -5,7 +5,7 @@
 @namespace Overshoot
 @inherits PanelComponent
 
-@* The question each page answers. See docs/INTERFACE.md before adding a word.
+@* The question each page answers.
    Title      What do we play?
    New world  Which place?
    My worlds  Which save?
@@ -15,7 +15,7 @@
 <root>
 	@if ( Shown )
 	{
-		<div class="veil @(S.Busy ? "loading" : S.AtTitle ? "" : "pause")">
+		<div class="veil @(S.Busy ? "loading" : "")">
 			<div class="rail @(S.Busy ? "" : page is Page.New or Page.Controls ? "wide" : page == Page.Saved ? "medium" : "")">
 				@if ( S.Busy )
 				{
@@ -43,8 +43,11 @@
 					<div class="choice">
 						@if ( preset.Length > 0 )
 						{
-							<div class="button primary" onclick=@( () => S.StartNew( preset, true ) )><label>Host for friends</label></div>
-							<div class="button" onclick=@( () => S.StartNew( preset, false ) )><label>Play solo</label></div>
+							<div class="company">
+								<div class="side @(withFriends ? "" : "chosen")" onclick=@( () => withFriends = false )><label>Solo</label></div>
+								<div class="side @(withFriends ? "chosen" : "")" onclick=@( () => withFriends = true )><label>With friends</label></div>
+							</div>
+							<div class="button primary" onclick=@( () => S.StartNew( preset, withFriends ) )><label>Play</label></div>
 						}
 					</div>
 				}
@@ -93,8 +96,8 @@
 										<div class="tools">
 											@if ( playable )
 											{
-												<div class="button primary" onclick=@( () => S.Load( slot, true ) )><label>Host for friends</label></div>
-												<div class="button" onclick=@( () => S.Load( slot, false ) )><label>Play solo</label></div>
+												<div class="button primary" onclick=@( () => S.Load( slot, false ) )><label>Play</label></div>
+												<div class="button" onclick=@( () => S.Load( slot, true ) )><label>Play with friends</label></div>
 											}
 											@if ( slot.Usable )
 											{
@@ -179,6 +182,10 @@
 						}
 						<div class="row" onclick=@( () => Go( Page.Controls ) )><label>Controls</label></div>
 						<div class="row" onclick=@( () => S.OpenSettings() )><label>Settings</label></div>
+						<div class="volume">
+							<div class="caption"><label>Music volume</label><label class="percent">@($"{MusicVolume}%")</label></div>
+							<VolumeBar />
+						</div>
 						<div class="row" onclick=@( () => S.Leave() )><label>@(S.Host ? "Leave and save" : "Leave")</label></div>
 					</div>
 				}
@@ -202,7 +209,7 @@
 
 	Page page;
 	string preset = "", picked = "", newName = "";
-	bool renaming, deleting;
+	bool renaming, deleting, withFriends;
 
 	static readonly (string Group, (string Key, string Use)[] Keys)[] Keys =
 	{
@@ -239,6 +246,8 @@
 			return names.Length == 0 ? "" : "With " + (names.Length == 1 ? names[0] : string.Join( ", ", names[..^1] ) + " and " + names[^1]);
 		}
 	}
+
+	static int MusicVolume => Radio.Current?.Volume ?? 0;
 
 	static string Picture( string key ) => $"/ui/worlds/{key}.png";
 
@@ -316,6 +325,6 @@
 		foreach ( var slot in S.Saves ) saves.Add( slot );
 		// The name being typed stays out of this, or the entry would be rebuilt under the caret.
 		return HashCode.Combine( HashCode.Combine( S.AtTitle, S.Busy, S.Status, S.WorldName, S.Online, S.Host, S.CanInvite, S.Opening ),
-			HashCode.Combine( S.SaveFailed, S.SaveTrouble, People, saves.ToHashCode() ), HashCode.Combine( page, preset, picked, renaming, deleting ) );
+			HashCode.Combine( S.SaveFailed, S.SaveTrouble, People, saves.ToHashCode() ), HashCode.Combine( page, preset, picked, renaming, deleting, withFriends, MusicVolume ) );
 	}
 }

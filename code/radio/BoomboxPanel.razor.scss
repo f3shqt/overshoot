@@ -87,17 +87,7 @@ BoomboxPanel {
 		gap: 16px;
 	}
 
-	.bar {
-		position: relative;
-		flex-grow: 1;
-		height: 32px;
-		align-items: center;
-		cursor: pointer;
-		pointer-events: all;
-		.groove { position: absolute; left: 0; width: 100%; height: 8px; background-color: $edge; pointer-events: none; }
-		.fill { position: absolute; left: 0; height: 8px; background-color: $text; pointer-events: none; }
-		&:hover .fill { background-color: $accent; }
-	}
+	VolumeBar { flex-grow: 1; }
 
 	.filters {
 		align-items: center;

@@ -8,6 +8,8 @@ $edge: rgba(176, 200, 197, .42);
 $shade: rgba(12, 34, 38, .76);
 // Behind anything small that stands over the bright world.
 $plate: rgba(12, 34, 38, .88);
+// Needs a blur behind it for text to stay readable.
+$glass: rgba(12, 34, 38, .85);
 
 @mixin action
 {
