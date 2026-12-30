@@ -17,8 +17,6 @@ internal static class RadioFlac
 	static readonly int[] FrameCrc = CrcTable( 16, 0x8005 );
 	static readonly int[] LeadingZeros = CountZeros();
 
-	static InvalidOperationException Invalid() => new( "Invalid or unsupported FLAC stream." );
-
 	static int[] CrcTable( int width, int polynomial )
 	{
 		var table = new int[256];
@@ -40,7 +38,7 @@ internal static class RadioFlac
 		return table;
 	}
 
-	internal sealed class Reader
+	internal sealed class Reader : RadioReader
 	{
 		const int Batch = 384 * 1024;
 		readonly byte[] data;
@@ -54,7 +52,6 @@ internal static class RadioFlac
 		int start, block, layout, channel;
 		readonly long[] samples, sum;
 		short[] output = Array.Empty<short>();
-		internal int Rate { get; }
 
 		// Big-endian bit reader. The low 'left' bits hold the remainder of the
 		// last byte. Reads are at most 36 bits and never prefetch the next byte.
@@ -142,7 +139,7 @@ internal static class RadioFlac
 		// Resume between subframes. A single eight-channel frame can exceed
 		// the worker budget. Keep its partial sum and verify its CRC before
 		// publishing any of its samples. Null asks the caller for another turn.
-		internal short[] ReadChunk()
+		internal override short[] ReadChunk()
 		{
 			int headers = 0;
 			while ( !lastMetadata )
