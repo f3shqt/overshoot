@@ -3,7 +3,7 @@
 Parts need <folder>/<name>.json, a triangle list that nothing in the repo exports at the moment. The ground
 tools (raise, lower, flatten, restore) need no input.
 
-blender -b --factory-startup --python ArtSource/kit_icons.py -- <folder> [names]
+blender -b --factory-startup --python art_source/kit_icons.py -- <folder> [names]
 
 boombox.png is a render of the imported model and is not touched here.
 """
@@ -131,7 +131,7 @@ if __name__ == "__main__":
     folder, names = Path(args[0]), args[1:] or [*PARTS, *TOOLS]
     scene = studio()
     for name in names:
-        out = HERE.parent / "Assets" / "ui" / "kit" / f"{name}.png"
+        out = HERE.parent / "assets" / "ui" / "kit" / f"{name}.png"
         if name in TOOLS:
             shoot(scene, build(scene, name, tool(name)), out, CAMERA[0], CAMERA[1])
             continue

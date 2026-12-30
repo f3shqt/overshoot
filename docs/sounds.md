@@ -55,5 +55,5 @@ The menus stay silent on purpose, so nothing is needed for them.
 - No echo or reverb baked in: the game adds distance and space.
 - Start instantly with no silence at the front. Loops must join without a click.
 - Peak around -3 dB, with versions of the same sound at matching loudness.
-- Name versions `part_place_1.wav`, `part_place_2.wav` and so on. Put them in `Assets/sounds/overshoot/`.
+- Name versions `part_place_1.wav`, `part_place_2.wav` and so on. Put them in `assets/sounds/overshoot/`.
 - Only send work you made yourself or have the right to share: this repository is public.
