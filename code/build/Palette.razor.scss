@@ -15,14 +15,14 @@ Palette {
 	pointer-events: none;
 
 	label, img { pointer-events: none; }
-	&.open { pointer-events: all; background-color: $shade; }
+	&.open { pointer-events: all; }
 
 	.sheet {
 		flex-direction: column;
 		flex-shrink: 0;
 		width: 1208px;
 		padding: 24px;
-		background-color: $bg;
+		@include glass;
 		border-radius: 4px;
 		pointer-events: all;
 	}
@@ -34,7 +34,7 @@ Palette {
 	.cells { gap: 8px; margin-top: 8px; }
 	.cell {
 		width: 96px;
-		height: 104px;
+		height: 112px;
 		flex-direction: column;
 		flex-shrink: 0;
 		align-items: center;
@@ -46,7 +46,7 @@ Palette {
 		cursor: pointer;
 
 		img { width: 88px; height: 66px; object-fit: contain; flex-shrink: 0; }
-		.name { height: 24px; white-space: nowrap; }
+		.name { width: 100%; height: 36px; line-height: 18px; align-items: center; justify-content: center; text-align: center; }
 		&:hover, &.held, &.lifting { border-color: $accent; .name { color: $accent; } }
 		&.lifting { opacity: .5; }
 	}

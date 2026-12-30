@@ -14,7 +14,7 @@ BoomboxPanel {
 	font-size: 16px;
 	color: $text;
 
-	&.open { pointer-events: all; background-color: $shade; }
+	&.open { pointer-events: all; }
 
 	label, i { pointer-events: none; }
 	label { white-space: nowrap; }
@@ -26,7 +26,7 @@ BoomboxPanel {
 		height: 720px;
 		max-height: 94%;
 		flex-direction: column;
-		background-color: $panel;
+		@include glass;
 		border-radius: 4px;
 		overflow: hidden;
 		&.empty { height: auto; }
@@ -42,7 +42,7 @@ BoomboxPanel {
 	}
 
 	.status { padding: 16px 24px 0; width: 100%; color: $text; overflow: hidden; text-overflow: ellipsis; }
-	.none { padding: 16px 24px; flex-shrink: 0; background-color: $bg; }
+	.none { padding: 16px 24px; flex-shrink: 0; background-color: $inset; }
 	.first { font-size: 20px; padding: 0 24px 8px; }
 
 	.track-name {
@@ -70,7 +70,7 @@ BoomboxPanel {
 	.now {
 		flex-direction: column;
 		padding: 16px 24px;
-		background-color: $bg;
+		background-color: $inset;
 
 		.line { align-items: center; gap: 16px; }
 		.track-name { font-size: 20px; font-weight: 700; }
@@ -107,7 +107,7 @@ BoomboxPanel {
 		width: 100%;
 		overflow-x: hidden;
 		overflow-y: scroll;
-		background-color: $bg;
+		background-color: $inset;
 		pointer-events: all;
 	}
 

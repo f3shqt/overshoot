@@ -26,8 +26,7 @@ Menu {
 		padding: 32px;
 		flex-direction: column;
 		justify-content: center;
-		background-color: $glass;
-		backdrop-filter: blur( 26px );
+		@include glass;
 		> * { flex-shrink: 0; }
 		// The middle of a page gives way and scrolls, so the title and the buttons always stay on screen.
 		> .body {

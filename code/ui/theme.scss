@@ -5,11 +5,16 @@ $muted: #b0c8c5;
 $accent: #ffbd64;
 $bad: #ff9981;
 $edge: rgba(176, 200, 197, .42);
-$shade: rgba(12, 34, 38, .76);
 // Behind anything small that stands over the bright world.
 $plate: rgba(12, 34, 38, .88);
-// Needs a blur behind it for text to stay readable.
-$glass: rgba(12, 34, 38, .85);
+// A darker area on glass, such as a list.
+$inset: rgba(12, 34, 38, .6);
+
+@mixin glass
+{
+	background-color: rgba(12, 34, 38, .85);
+	backdrop-filter: blur( 26px );
+}
 
 @mixin action
 {
