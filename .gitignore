@@ -21,13 +21,3 @@ code/Properties/*
 
 # Exported / standalone games
 Exports/
-
-# Stays on this computer
-Docs/private/
-Docs/Movement-Sandbox-Prompt.md
-__pycache__/
-*.mp3
-*.ogg
-*.flac
-*.m4a
-*.env
