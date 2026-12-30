@@ -5,7 +5,7 @@ public sealed record BuildItem( string Key, string Name, string Fact, string Gro
 {
 	public string Image => $"/ui/kit/{Key}.png";
 
-	public static readonly string[] Groups = { "Structure", "Movement", "Extras", "Ground" };
+	public static readonly string[] Groups = { "Structure", "Flags", "Movement", "Extras", "Ground" };
 	public static IReadOnlyList<BuildItem> All { get; } = PieceInfo.All.Select( Part ).Concat( new BuildItem[]
 	{
 		new( "raise", "Raise", Brush, "Ground", Tool: GroundTool.Raise ),
@@ -34,6 +34,9 @@ public sealed record BuildItem( string Key, string Name, string Fact, string Gro
 		PieceKind.LaunchPad => $"At least {Pads.LaunchFloor:0} speed forward, {Lift( Pads.LaunchLift ):0} up",
 		PieceKind.Rebound => $"Sends you back at {Pads.ReboundPush:0} or faster",
 		PieceKind.Boombox => "Press E on it to play your library",
+		PieceKind.StartFlag => "The timer starts when you leave its ring",
+		PieceKind.CheckpointFlag => "You come back here after a fall",
+		PieceKind.FinishFlag => "Stops the timer",
 		_ => ""
 	}, p.Group.ToString(), Kind: p.Kind );
 }

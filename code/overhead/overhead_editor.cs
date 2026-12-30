@@ -462,6 +462,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		"R" => Input.Pressed( "Rotate" ),
 		"C" => Input.Pressed( "Duplicate" ),
 		"X" => Input.Pressed( "Delete" ),
+		"L" => Input.Pressed( "LinkFlags" ),
 		"Shift" => Input.Down( "Run" ) && Input.Pressed( "Attack1" ),
 		"Click" => Input.Pressed( "Attack1" ),
 		"Drag" => Builder.Current?.Count > 1 && Input.Released( "Attack1" ),

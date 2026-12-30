@@ -43,11 +43,13 @@ public sealed partial class Builder
 			return;
 		}
 		if ( Input.Pressed( "Delete" ) && !dragging ) RemoveAimed();
+		if ( info.Flag && !dragging ) LinkUpdate();
 		if ( Input.Pressed( "Rotate" ) && !dragging ) Rotate( info.Structure );
 
 		if ( dragging )
 		{
-			if ( BuildView.Free ) Stretch();
+			if ( BuildView.Free && info.Flag ) StretchGate();
+			else if ( BuildView.Free ) Stretch();
 		}
 		else
 		{
@@ -77,6 +79,7 @@ public sealed partial class Builder
 			{
 				dragging = true;
 				dragCount = (0, 0);
+				gateEnd = null;
 			}
 		}
 
@@ -87,18 +90,23 @@ public sealed partial class Builder
 			dragging = false;
 			Count = 0;
 			// Someone may have stepped into the line since it was last looked at.
-			Consider( Placing.Fill( course, dragFrom, dragCount.X, dragCount.Y ) );
+			Consider( DragSpots() );
 			if ( plan.Change != null )
 			{
-				if ( Send( plan.Change ) && plan.Pieces.Length > 1 ) Learn( "line" );
+				if ( Send( plan.Change ) && plan.Pieces.Length > 1 ) Learn( info.Flag ? "gate" : "line" );
 			}
 			else if ( plan.Problem != null ) session.Notify( plan.Problem );
 			planKey = default;
 		}
 
 		bool lines = !info.Prop && info.Kind != PieceKind.BankedTurn;
-		Hint = dragging && Count > 1 ? $"{Count} parts" : plan?.Problem ?? Tips( ("rotate", "R  Rotate"), ("line", lines ? "Drag for a line" : "") );
+		Hint = dragging && Count > 1 ? $"{Count} parts"
+			: linkFrom != 0 ? FlagTip( 0 )
+			: plan?.Problem ?? Tips( ("rotate", "R  Rotate"), ("line", lines ? "Drag for a line" : ""), ("gate", info.Flag ? "Drag for a gate" : "") );
 	}
+
+	/// <summary>The parts of the current drag, the first one first.</summary>
+	IReadOnlyList<Spot> DragSpots() => gateEnd is Spot end ? FlagPairs.Planted( dragFrom, end ) : Placing.Fill( course, dragFrom, dragCount.X, dragCount.Y );
 
 	static Vector3 Rounded( Vector3 p ) => new( MathF.Round( p.x ), MathF.Round( p.y ), MathF.Round( p.z ) );
 
@@ -124,7 +132,7 @@ public sealed partial class Builder
 		var key = planKey with { X = dragCount.X, Y = dragCount.Y, Revision = course.Revision };
 		if ( key == planKey ) return;
 		planKey = key;
-		Consider( Placing.Fill( course, dragFrom, dragCount.X, dragCount.Y ) );
+		Consider( DragSpots() );
 		Count = plan.Pieces.Length;
 	}
 

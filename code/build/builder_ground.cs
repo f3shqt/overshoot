@@ -54,7 +54,7 @@ public sealed partial class Builder
 
 	void ShowRing( Vector3 at, GroundTool tool, float distance )
 	{
-		if ( ring?.IsValid != true ) ring = new( Previews, "Brush" );
+		if ( !ring.IsValid() ) ring = Sketch.On( Previews, "Brush" );
 		ring.Begin();
 		const int Sides = 72;
 		var g = course.Ground;

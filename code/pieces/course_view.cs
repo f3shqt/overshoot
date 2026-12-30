@@ -1,7 +1,11 @@
 namespace Overshoot;
 
 /// <summary>Sits on the root of every placed part and names its record.</summary>
-public sealed class PieceTag : Component { public int Piece { get; set; } }
+public sealed class PieceTag : Component
+{
+	public int Piece { get; set; }
+	public ModelRenderer Body { get; set; }
+}
 
 /// <summary>Keeps one local object per record and follows <see cref="Course.Applied"/>. It does no work between edits.</summary>
 public sealed class CourseView : Component

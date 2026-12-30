@@ -42,7 +42,7 @@ public static class Landing
 		}
 		var box = Body.Translate( feet );
 		foreach ( var p in course.Near( box ) )
-			if ( !p.Info.Pad && Solids.Overlap( p, box ) ) return false;
+			if ( p.Info.Blocks && Solids.Overlap( p, box ) ) return false;
 		return true;
 	}
 

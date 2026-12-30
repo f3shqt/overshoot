@@ -5,7 +5,7 @@ namespace Overshoot;
 /// <summary>A whole course as plain data: what a save holds and what a late joiner is sent.</summary>
 public sealed class CourseState
 {
-	const byte Format = 1;
+	const byte Format = 2, FormatWithoutPartners = 1;
 	const int MaxId = 1 << 30, MaxGround = 1 << 20, MaxHidden = 1 << 16;
 	public string Preset { get; init; } = "";
 	public int Revision { get; init; }
@@ -34,14 +34,7 @@ public sealed class CourseState
 		w.Write( Revision );
 		w.Write( NextId );
 		w.Write( Pieces.Length );
-		foreach ( var p in Pieces )
-		{
-			w.Write( p.Id );
-			w.Write( (byte)p.Kind );
-			w.Write( p.Mount );
-			w.Write( p.Position.x ); w.Write( p.Position.y ); w.Write( p.Position.z );
-			w.Write( p.Rotation.x ); w.Write( p.Rotation.y ); w.Write( p.Rotation.z ); w.Write( p.Rotation.w );
-		}
+		foreach ( var p in Pieces ) PieceRecord.Write( w, p );
 		w.Write( Ground.Length );
 		foreach ( var (vertex, steps) in Ground ) { w.Write( vertex ); w.Write( steps ); }
 		w.Write( Hidden.Length );
@@ -60,7 +53,8 @@ public sealed class CourseState
 		try
 		{
 			using var r = new BinaryReader( new MemoryStream( raw ) );
-			if ( r.ReadByte() != Format ) return null;
+			byte format = r.ReadByte();
+			if ( format is not (Format or FormatWithoutPartners) ) return null;
 			var preset = r.ReadString();
 			int revision = r.ReadInt32(), next = r.ReadInt32();
 			// Check each count against the bytes that are really there before allocating.
@@ -70,15 +64,8 @@ public sealed class CourseState
 				if ( n < 0 || n > limit || (long)n * size > raw.Length - r.BaseStream.Position ) throw new InvalidDataException();
 				return n;
 			}
-			var pieces = new Piece[Count( 1 << 16, 37 )];
-			for ( int i = 0; i < pieces.Length; i++ )
-			{
-				int id = r.ReadInt32();
-				var kind = (PieceKind)r.ReadByte();
-				int mount = r.ReadInt32();
-				var at = new Vector3( r.ReadSingle(), r.ReadSingle(), r.ReadSingle() );
-				pieces[i] = new Piece( id, kind, at, new Rotation( r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle() ), mount );
-			}
+			var pieces = new Piece[Count( 1 << 16, PieceRecord.SizeWithoutPartner )];
+			for ( int i = 0; i < pieces.Length; i++ ) pieces[i] = format == Format ? PieceRecord.Read( r ) : PieceRecord.ReadWithoutPartner( r );
 			var ground = new (int, short)[Count( MaxGround, 6 )];
 			for ( int i = 0; i < ground.Length; i++ ) ground[i] = (r.ReadInt32(), r.ReadInt16());
 			var hidden = new int[Count( MaxHidden, 4 )];

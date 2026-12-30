@@ -50,6 +50,7 @@ public sealed partial class Session
 		"R" => Input.Pressed( "Rotate" ),
 		"C" => Input.Pressed( "Duplicate" ),
 		"X" => Input.Pressed( "Delete" ),
+		"L" => Input.Pressed( "LinkFlags" ),
 		"Z" => Input.Pressed( "Undo" ),
 		"T" => Input.Pressed( "Restart" ),
 		"G" => Input.Pressed( "SetStart" ),

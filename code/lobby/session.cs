@@ -215,6 +215,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 		if ( !showroom ) Camera.FieldOfView = 80;
 		site.AddComponent<WorldView>().Setup( course, Camera, showroom );
 		site.AddComponent<CourseView>().Setup( course );
+		site.AddComponent<FlagView>().Setup( course );
 	}
 
 	/// <summary>Host only, once the world stands and any lobby is running.</summary>
@@ -288,7 +289,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 	bool Free( Vector3 foot )
 	{
 		var body = new BBox( foot + new Vector3( -20, -20, 1 ), foot + new Vector3( 20, 20, 76 ) );
-		if ( Course.Near( body ).Any( p => !p.Info.Pad && Solids.Overlap( p, body ) ) ) return false;
+		if ( Course.Near( body ).Any( p => p.Info.Blocks && Solids.Overlap( p, body ) ) ) return false;
 		if ( Bodies().Any( b => Solids.Touch( b, body ) ) ) return false;
 		// Trees and rocks only exist as colliders. Start above the feet so a slope does not count.
 		var middle = foot + Vector3.Up * 48;

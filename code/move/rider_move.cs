@@ -86,7 +86,12 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 		if ( session.IsValid() && session.Control && !BuildView.Overhead )
 		{
 			if ( Input.Pressed( "SetStart" ) ) SetStart();
-			if ( Input.Pressed( "Restart" ) ) Restart();
+			if ( Input.Pressed( "Restart" ) )
+			{
+				Return();
+				sinceReturn = 0;
+			}
+			else if ( checkpoint != null && Input.Down( "Restart" ) && sinceReturn > HoldToRestart ) Restart();
 		}
 		float speed = Speed;
 		Peak = MathF.Max( Peak, speed );
@@ -117,6 +122,7 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 			return;
 		}
 		if ( Recover() ) return;
+		Race( Time.Delta );
 		Step( mode, Time.Delta );
 		Remember();
 	}

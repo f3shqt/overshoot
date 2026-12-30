@@ -19,6 +19,7 @@ public sealed class Change
 	/// <summary>Player slot that asked for it. Set by the host.</summary>
 	public int Author { get; set; } = -1;
 
+	const byte Format = 2;
 	public const int MaxPieces = 512, MaxTerrain = 4096, MaxScenery = 512;
 	public bool Empty => Removed.Length + Added.Length + Terrain.Length + Hidden.Length + Shown.Length == 0;
 
@@ -32,7 +33,7 @@ public sealed class Change
 	{
 		using var stream = new MemoryStream();
 		using var w = new BinaryWriter( stream );
-		w.Write( (byte)1 );
+		w.Write( Format );
 		w.Write( (sbyte)Author );
 		Write( w, Removed );
 		Write( w, Added );
@@ -54,7 +55,7 @@ public sealed class Change
 		try
 		{
 			using var r = new BinaryReader( new MemoryStream( data ) );
-			if ( r.ReadByte() != 1 ) return null;
+			if ( r.ReadByte() != Format ) return null;
 			int author = r.ReadSByte();
 			var removed = Read( r );
 			var added = Read( r );
@@ -78,14 +79,7 @@ public sealed class Change
 	public static void Write( BinaryWriter w, IReadOnlyList<Piece> pieces )
 	{
 		w.Write( (ushort)pieces.Count );
-		foreach ( var p in pieces )
-		{
-			w.Write( p.Id );
-			w.Write( (byte)p.Kind );
-			w.Write( p.Mount );
-			w.Write( p.Position.x ); w.Write( p.Position.y ); w.Write( p.Position.z );
-			w.Write( p.Rotation.x ); w.Write( p.Rotation.y ); w.Write( p.Rotation.z ); w.Write( p.Rotation.w );
-		}
+		foreach ( var p in pieces ) PieceRecord.Write( w, p );
 	}
 
 	public static Piece[] Read( BinaryReader r, int limit = MaxPieces )
@@ -95,14 +89,10 @@ public sealed class Change
 		var pieces = new Piece[n];
 		for ( int i = 0; i < n; i++ )
 		{
-			int id = r.ReadInt32();
-			var kind = (PieceKind)r.ReadByte();
-			int mount = r.ReadInt32();
-			var at = new Vector3( r.ReadSingle(), r.ReadSingle(), r.ReadSingle() );
-			var turn = new Rotation( r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle() );
-			pieces[i] = new Piece( id, kind, at, turn, mount );
+			var piece = pieces[i] = PieceRecord.Read( r );
+			var turn = piece.Rotation;
 			float length = turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w;
-			if ( !PieceInfo.Known( kind ) || !pieces[i].Finite || MathF.Abs( length - 1 ) > .01f ) return null;
+			if ( !PieceInfo.Known( piece.Kind ) || !piece.Finite || MathF.Abs( length - 1 ) > .01f ) return null;
 		}
 		return pieces;
 	}

@@ -27,6 +27,7 @@ Two placeholder clips currently cover all of these.
 | `surf_loop` | Riding a steel bank. Smooth hiss, the game speeds it up as you go faster | 2 to 4 s loop | 1 |
 | `wind_loop` | Air rushing past at high speed. Starts silent and builds | 4 to 8 s loop | 1 |
 | `rebound` | Bouncing off a wall plate. Rubbery thump | 0.3 to 0.5 s | 2 |
+| `finish` | Crossing the finish. The one moment that may celebrate a little | 0.6 to 1.2 s | 1 |
 | `restart` | Going back to the start of a run. Tiny and quick, heard constantly | 0.2 to 0.3 s | 1 |
 
 ## 3. Building

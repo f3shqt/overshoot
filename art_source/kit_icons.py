@@ -21,13 +21,14 @@ COLOURS = {
     (53, 69, 77): "steel_dark", (151, 174, 180): "steel", (120, 140, 147): "plate", (126, 146, 153): "plate",
     (64, 129, 116): "paint", (79, 144, 131): "paint_high", (43, 56, 63): "rubber", (30, 44, 51): "rubber",
     (227, 159, 65): "brass", (255, 183, 53): "amber", (180, 108, 0): "amber_low", (245, 222, 179): "ivory",
-    (117, 255, 209): "mint", (55, 170, 147): "teal",
+    (117, 255, 209): "mint", (55, 170, 147): "teal", (89, 227, 181): "mint_fold", (227, 155, 25): "amber_fold",
 }
 # Turn about Z, camera azimuth, camera pitch. The way a part points always reads left to right.
 PARTS = {
     "block": (0, -49, 23), "half_block": (0, -49, 23), "deck": (12, -49, 31), "wedge": (72, -49, 23), "long_ramp": (70, -49, 23),
     "small_bank": (94, -49, 23), "surf_bank": (112, -49, 23), "banked_turn": (146, -49, 31),
     "boost_strip": (58, -49, 40), "jump_pad": (-5, -49, 41), "launch_pad": (58, -49, 40), "rebound": (0, -27, 12),
+    "start_flag": (140, -49, 14), "checkpoint_flag": (140, -49, 14), "finish_flag": (140, -49, 14),
 }
 CAMERA = (-49, 24)
 

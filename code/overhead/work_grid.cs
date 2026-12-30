@@ -14,8 +14,8 @@ internal sealed class WorkGrid
 	public WorkGrid( GameObject parent )
 	{
 		root = Kit.Child( parent, "Working height", Vector3.Zero, Rotation.Identity );
-		light = new( root, "Light" );
-		dark = new( root, "Dark" );
+		light = Sketch.On( root, "Light" );
+		dark = Sketch.On( root, "Dark" );
 		drop = new( root, "Drop line" );
 	}
 

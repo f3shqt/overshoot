@@ -18,6 +18,7 @@
 		@if ( S.Control && !overhead )
 		{
 			<SpeedReadout />
+			<RunTimer />
 			<div class="dot"></div>
 		}
 		@if ( !overhead && !music )
@@ -32,7 +33,7 @@
 		{
 			<label class="hint @(overhead ? "high" : "")">@S.Hint</label>
 		}
-		<label class="notice @(News ? "" : "gone")">@S.Notice</label>
+		<label class="notice @(News ? "" : "gone") @(Timing ? "low" : "")">@S.Notice</label>
 		<Palette />
 		<BoomboxPanel />
 	}
@@ -42,12 +43,13 @@
 {
 	Session S => Session.Current;
 	bool Shown => S.IsValid() && S.Playing && S.Local.IsValid();
+	bool Timing => S.Control && !BuildView.Overhead && S.Local.Move?.Clock.Shown == true;
 	bool News => S.Notice.Length > 0 && S.NoticeAge < 3.5f;
 
 	protected override int BuildHash()
 	{
 		if ( !Shown ) return 0;
 		// The speed number and the name labels keep themselves up to date.
-		return HashCode.Combine( S.Control, BuildView.Overhead, Radio.Current?.PanelOpen, S.Notice, News, S.Hint );
+		return HashCode.Combine( S.Control, BuildView.Overhead, Radio.Current?.PanelOpen, S.Notice, News, S.Hint, Timing );
 	}
 }
