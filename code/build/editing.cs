@@ -142,7 +142,7 @@ public static class Editing
 		if ( !copy ) return new Change { Removed = originals.ToArray(), Added = placed.ToArray() };
 		var map = new Dictionary<int, int>();
 		for ( int i = 0; i < placed.Count; i++ ) map[placed[i].Id] = -1 - i;
-		return new Change { Added = placed.Select( p => p with { Id = map[p.Id], Mount = map.TryGetValue( p.Mount, out int m ) ? m : p.Mount } ).ToArray() };
+		return new Change { Added = placed.Select( p => p with { Id = map[p.Id], Mount = map.TryGetValue( p.Mount, out int m ) ? m : p.Mount, Partner = map.GetValueOrDefault( p.Partner ) } ).ToArray() };
 	}
 
 	public static Change Remove( Course course, IEnumerable<int> ids ) => new() { Removed = course.WithMounted( ids ).ToArray() };

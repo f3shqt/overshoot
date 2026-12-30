@@ -147,7 +147,7 @@ public sealed partial class Builder : Component
 	/// <summary>Let go of a line, a carried set or a selection, but keep the tool.</summary>
 	bool StepBack()
 	{
-		bool busy = dragging || carried != null || boxing || selected.Count > 0 || painting;
+		bool busy = dragging || carried != null || boxing || selected.Count > 0 || painting || linkFrom != 0;
 		Drop();
 		return busy;
 	}
@@ -156,6 +156,8 @@ public sealed partial class Builder : Component
 	void Drop()
 	{
 		dragging = boxing = painting = false;
+		gateEnd = null;
+		linkFrom = 0;
 		carried = null;
 		brushAt = null;
 		selected.Clear();
@@ -219,6 +221,7 @@ public sealed partial class Builder : Component
 		if ( EditTool ) EditUpdate();
 		else if ( item?.Tool is GroundTool tool ) GroundUpdate( tool );
 		else if ( item?.Kind != null ) PlaceUpdate();
+		ShowZones();
 	}
 
 	/// <summary>Hands off while a menu is open. The part stays chosen for afterwards.</summary>
@@ -378,6 +381,7 @@ public sealed partial class Builder : Component
 		HideGhosts();
 		grid?.Hide();
 		ring?.Hide();
+		zonePreviews?.Hide();
 		gridAt = default;
 		CourseView.Current?.Highlight( null );
 	}
@@ -392,7 +396,7 @@ public sealed partial class Builder : Component
 		var at = ((int)MathF.Round( aim.Point.x / Step ), (int)MathF.Round( aim.Point.y / Step ), flat ? MathF.Round( aim.Point.z ) : 0, course.Revision + 1, Width( .4f, aim.Distance ));
 		if ( at == gridAt ) return;
 		gridAt = at;
-		if ( grid?.IsValid != true ) grid = new( Previews, "Grid" );
+		if ( !grid.IsValid() ) grid = Sketch.On( Previews, "Grid" );
 		grid.Begin();
 		var g = course.Ground;
 		Vector3 P( int x, int y )

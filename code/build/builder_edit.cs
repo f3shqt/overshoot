@@ -85,6 +85,7 @@ public sealed partial class Builder
 		}
 		if ( carried != null ) { Carry(); return; }
 
+		LinkUpdate();
 		int over = Hovered();
 		int rock = over == 0 ? AimedRock( out _, out _ ) : -1;
 		var marks = new HashSet<int>( selected );
@@ -121,10 +122,11 @@ public sealed partial class Builder
 		CourseView.Current?.Highlight( marks );
 		Count = selected.Count;
 		if ( boxed && boxing ) Hint = $"{marks.Count} parts";
+		else if ( linkFrom != 0 ) Hint = FlagTip( over );
 		else if ( rock >= 0 ) Hint = Tips( ("rock", "X  Clear rock") );
 		else
 		{
-			var tips = selected.Count + over == 0 ? Tips( ("select", "Shift + drag  Select several") ) : Tips( ("move", "Click  Move"), ("copy", "C  Copy"), ("remove", "X  Remove") );
+			var tips = selected.Count + over == 0 ? Tips( ("select", "Shift + drag  Select several") ) : Join( FlagTip( over ), Tips( ("move", "Click  Move"), ("copy", "C  Copy"), ("remove", "X  Remove") ) );
 			Hint = selected.Count > 1 ? Join( $"{selected.Count} parts", tips ) : tips;
 		}
 	}
@@ -142,7 +144,7 @@ public sealed partial class Builder
 		if ( boxed )
 		{
 			marks.UnionWith( inside );
-			if ( ring?.IsValid != true ) ring = new( Previews, "Brush" );
+			if ( !ring.IsValid() ) ring = Sketch.On( Previews, "Brush" );
 			ring.Begin();
 			var a = boxFrom + Vector3.Up * 2;
 			var c = to.WithZ( a.z );

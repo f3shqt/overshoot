@@ -10,7 +10,7 @@ Hud {
 	font-weight: 700;
 	color: $text;
 
-	.dot, .notice, .hint, SpeedReadout, SpeedReadout label, NameTags, .tag { pointer-events: none; }
+	.dot, .notice, .hint, SpeedReadout, SpeedReadout label, RunTimer, RunTimer label, NameTags, .tag { pointer-events: none; }
 	.dot {
 		position: absolute;
 		left: 50%;
@@ -37,11 +37,11 @@ Hud {
 		top: 32px;
 		transition: opacity .4s ease;
 		&.gone { opacity: 0; }
+		&.low { top: 88px; }
 	}
 	.hint { bottom: 152px; &.high { bottom: 176px; } }
-	SpeedReadout {
+	SpeedReadout, RunTimer {
 		position: absolute;
-		bottom: 104px;
 		left: 50%;
 		transform: translateX(-50%);
 		height: 40px;
@@ -50,8 +50,15 @@ Hud {
 		gap: 12px;
 		border-radius: 4px;
 		background-color: $plate;
-		.speed { font-size: 28px; font-weight: 800; }
-		.peak { color: $muted; }
+		.speed, .time { font-size: 28px; font-weight: 800; }
+		.peak, .note { color: $muted; }
+	}
+	SpeedReadout { bottom: 104px; }
+	RunTimer {
+		top: 32px;
+		transition: opacity .8s ease;
+		&.idle { opacity: 0; }
+		.best { color: $accent; }
 	}
 	NameTags {
 		position: absolute;

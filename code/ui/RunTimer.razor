@@ -1,0 +1,59 @@
+@using System
+@using Sandbox
+@using Sandbox.UI
+@namespace Overshoot
+@inherits Panel
+
+@* How is this run going? *@
+
+<root class="@(Shown ? "" : "idle")">
+	<label class="time">@Time</label>
+	@if ( Note.Length > 0 )
+	{
+		<label class="note @(NewBest ? "best" : "")">@Note</label>
+	}
+</root>
+
+@code
+{
+	bool Shown, NewBest;
+	string Time = "", Note = "";
+
+	void Read()
+	{
+		var clock = Session.Current?.Local?.Move?.Clock;
+		Shown = clock?.Shown == true;
+		if ( !Shown ) return;
+		NewBest = false;
+		if ( clock.Finished is RunClock.Result result )
+		{
+			Time = Clocked( result.Seconds );
+			NewBest = result.Beats && result.Best != null;
+			Note = Verdict( result );
+			return;
+		}
+		Time = Clocked( clock.Running ? clock.Seconds : 0 );
+		Note = clock.Reached.Count > 0 ? $"Checkpoint {clock.Reached.Count}" : "";
+	}
+
+	static string Verdict( RunClock.Result result ) => result switch
+	{
+		{ Best: null } => "Finished",
+		{ Beats: true } => "New best",
+		{ Missed: 1 } => "Missed 1 checkpoint",
+		{ Missed: > 1 } => $"Missed {result.Missed} checkpoints",
+		_ => $"Best {Clocked( result.Best.Value.Seconds )}"
+	};
+
+	static string Clocked( float seconds )
+	{
+		int hundredths = (int)MathF.Round( seconds * 100 );
+		return $"{hundredths / 6000}:{hundredths / 100 % 60:00}.{hundredths % 100:00}";
+	}
+
+	protected override int BuildHash()
+	{
+		Read();
+		return HashCode.Combine( Shown, Time, Note, NewBest );
+	}
+}

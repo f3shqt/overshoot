@@ -23,7 +23,8 @@ hit a jump, miss the roof, try again.
 | R | Rotate |
 | B | Select parts to move. Shift adds more |
 | C, X, Z | Duplicate, remove, undo |
-| G, T | Set the start of your run, go back to it |
+| L | Link two flags into a gate, or unlink them |
+| G, T | Set the start of your run, go back to your last checkpoint. Hold T to restart |
 | E | Use a boombox |
 | F | Build from overhead and back. WASD moves, wheel zooms, middle mouse turns, Space drops you in at the mouse |
 | Esc | Menu |

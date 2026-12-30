@@ -18,12 +18,13 @@ internal static class RadioLimits
 	}
 
 	internal static bool Listed( string name ) => Extension( name ) is
-		"mp3" or "ogg" or "oga" or "opus" or "wav" or "wave" or "flac" or "aif" or "aiff" or "aifc";
+		"mp3" or "ogg" or "oga" or "opus" or "aac" || MaybeLossless( name );
 
-	internal static bool Lossless( string path ) => Extension( path ) is
-		"wav" or "wave" or "flac" or "aif" or "aiff" or "aifc";
+	/// <summary>An MP4 file can hold either AAC or Apple Lossless.</summary>
+	internal static bool MaybeLossless( string path ) => Extension( path ) is
+		"wav" or "wave" or "flac" or "aif" or "aiff" or "aifc" or "m4a" or "m4b" or "mp4";
 
-	internal static long SizeLimit( string path ) => (Lossless( path ) ? 96L : 32L) * MiB;
+	internal static long SizeLimit( string path ) => (MaybeLossless( path ) ? 96L : 32L) * MiB;
 
 	internal static string SizeProblem( string path, long bytes ) => bytes <= 0 ?
 		"File missing or empty. Refresh the list." : bytes <= SizeLimit( path ) ?
@@ -32,7 +33,7 @@ internal static class RadioLimits
 	internal static string Problem( string path, byte[] bytes )
 	{
 		if ( SizeProblem( path, bytes?.Length ?? 0 ) is { } error ) return error;
-		if ( Lossless( path ) ) return null;
+		if ( MaybeLossless( path ) ) return null;
 		bool large = Extension( path ) is "ogg" or "oga" or "opus" ? LargeVorbis( bytes ) : LargeMp3( bytes );
 		return large ? "Too much decoded audio. Choose a shorter track or a lower sample rate." : null;
 	}

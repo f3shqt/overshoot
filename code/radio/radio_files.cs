@@ -19,11 +19,12 @@ internal static class RadioFiles
 			var bytes = await fs.ReadAllBytesAsync( path );
 			if ( !active() ) return null;
 			if ( RadioLimits.SizeProblem( file, bytes?.Length ?? 0 ) is { } changed ) return RadioPcm.Fail( changed );
-			if ( RadioLimits.Extension( file ) == "flac" )
+			var reader = await GameTask.RunInThreadAsync( () => RadioReader.Open( RadioLimits.Extension( file ), bytes ) );
+			if ( !active() ) return null;
+			if ( reader != null )
 			{
 				// Release the worker between batches and let Stop or a new selection cancel
 				// an in-flight decode without finishing the rest of the file.
-				var reader = new RadioFlac.Reader( bytes );
 				short[] samples;
 				do
 				{
@@ -32,7 +33,7 @@ internal static class RadioFiles
 				} while ( samples == null );
 				return await GameTask.RunInThreadAsync( () => RadioPcm.Check( samples, reader.Rate ) );
 			}
-			if ( RadioLimits.Lossless( file ) )
+			if ( RadioLimits.MaybeLossless( file ) )
 				return await GameTask.RunInThreadAsync( () => DecodePcm( file, bytes ) );
 
 			string error = await GameTask.RunInThreadAsync( () => RadioLimits.Problem( file, bytes ) );

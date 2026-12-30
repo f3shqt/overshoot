@@ -18,6 +18,7 @@ public sealed class Course
 	readonly HashSet<int> hidden = new();
 	readonly Dictionary<(int, int), List<int>> grid = new();
 	readonly Dictionary<int, BBox> bounds = new();
+	FlagZone[] flagZones = Array.Empty<FlagZone>();
 
 	public Course( WorldPreset preset )
 	{
@@ -26,6 +27,7 @@ public sealed class Course
 	}
 
 	public Piece? Find( int id ) => pieces.TryGetValue( id, out var p ) ? p : null;
+	public IReadOnlyList<FlagZone> FlagZones => flagZones;
 	public BBox BoundsOf( int id ) => bounds[id];
 
 	static IEnumerable<(int, int)> Cells( BBox b )
@@ -114,7 +116,7 @@ public sealed class Course
 				if ( !gone.Contains( other.Id ) && Clash( p, other ) ) return "Blocked";
 			for ( int j = 0; j < i; j++ )
 				if ( Solids.Touch( b, boxes[j] ) && Clash( p, fresh[j] ) ) return "Pieces overlap";
-			if ( bodies != null && !p.Info.Pad )
+			if ( bodies != null && p.Info.Blocks )
 				foreach ( var body in bodies )
 					if ( Solids.Overlap( p, body ) ) return "Someone is in the way";
 		}
@@ -166,7 +168,7 @@ public sealed class Course
 		return new Change
 		{
 			Removed = change.Removed, Terrain = change.Terrain, Hidden = change.Hidden, Shown = change.Shown, Author = author,
-			Added = change.Added.Select( p => p with { Id = Map( p.Id ), Mount = Map( p.Mount ) } ).ToArray()
+			Added = change.Added.Select( p => p with { Id = Map( p.Id ), Mount = Map( p.Mount ), Partner = Map( p.Partner ) } ).ToArray()
 		};
 	}
 
@@ -188,6 +190,7 @@ public sealed class Course
 		foreach ( var t in change.Terrain ) Ground.Set( t.Vertex, t.After );
 		hidden.UnionWith( change.Hidden );
 		hidden.ExceptWith( change.Shown );
+		if ( change.Removed.Concat( change.Added ).Any( p => p.Info.Flag ) ) flagZones = FlagZone.Of( pieces.Values, Find );
 		Revision++;
 		Applied?.Invoke( change );
 	}

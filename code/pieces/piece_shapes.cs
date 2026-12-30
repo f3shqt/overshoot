@@ -2,7 +2,7 @@ namespace Overshoot;
 
 /// <summary>Every part's drawn shape, in local inches. Riding faces lie exactly on the collision hulls and all paint on
 /// them is coplanar. Side detail is recessed, so parts that touch never fight over a surface.</summary>
-public static class PieceShapes
+public static partial class PieceShapes
 {
 	static readonly Color32 Teal = new( 55, 170, 147, 255 );
 	static readonly Color32 MarineHigh = Facets.Shade( Kit.Marine, 15 );
@@ -29,6 +29,9 @@ public static class PieceShapes
 			case PieceKind.JumpPad: Jump( shell, size ); break;
 			case PieceKind.LaunchPad: Launch( shell, size ); break;
 			case PieceKind.Rebound: Rebound( shell, size ); break;
+			case PieceKind.StartFlag: StartFlag( shell ); break;
+			case PieceKind.CheckpointFlag: WaitingCheckpointFlag( shell ); break;
+			case PieceKind.FinishFlag: FinishFlag( shell ); break;
 			default: throw new ArgumentOutOfRangeException( nameof( kind ), kind, "Imported models have no drawn shape" );
 		}
 		return shell.Finish();

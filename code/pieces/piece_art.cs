@@ -11,12 +11,12 @@ public static class PieceArt
 	/// <summary>The part's drawn shape without any engine objects.</summary>
 	public static Facets Mesh( PieceKind kind ) => PieceShapes.Make( kind );
 
-	/// <summary>Collision is included for structures. The boombox is an imported model.</summary>
+	/// <summary>Collision is included for structures.</summary>
 	public static Model ModelFor( PieceKind kind )
 	{
 		if ( models.TryGetValue( kind, out var model ) && model is { IsError: false } ) return model;
 		var info = PieceInfo.Of( kind );
-		if ( info.Prop ) model = Model.Load( "models/factory/boombox.vmdl" );
+		if ( info.ImportedModel != null ) model = Model.Load( info.ImportedModel );
 		else
 		{
 			var builder = Model.Builder.AddMesh( Mesh( kind ).Mesh() );
@@ -26,6 +26,10 @@ public static class PieceArt
 		}
 		return models[kind] = model;
 	}
+
+	static Model reachedCheckpoint;
+	public static Model ReachedCheckpoint => reachedCheckpoint is { IsError: false } ? reachedCheckpoint
+		: reachedCheckpoint = Model.Builder.AddMesh( PieceShapes.ReachedCheckpointFlag().Mesh() ).Create();
 
 	/// <summary>White line work: the outline alone, or the outline with the part's arrows and stripes.</summary>
 	static Model LinesFor( PieceKind kind, bool paint )
@@ -44,10 +48,11 @@ public static class PieceArt
 		var root = Kit.Child( parent, info.Name, piece.Position, piece.Rotation );
 		root.Tags.Add( "piece" );
 		if ( info.Pad ) root.Tags.Add( "pad" );
-		root.AddComponent<PieceTag>().Piece = piece.Id;
+		var tag = root.AddComponent<PieceTag>();
+		tag.Piece = piece.Id;
 
 		var body = info.Prop ? Kit.Child( root, "Body", Vector3.Zero, Facing( piece.Kind ) ) : root;
-		var draw = body.AddComponent<ModelRenderer>();
+		var draw = tag.Body = body.AddComponent<ModelRenderer>();
 		draw.Model = ModelFor( piece.Kind );
 		if ( info.Pad ) draw.RenderType = ModelRenderer.ShadowRenderType.Off;
 
@@ -58,12 +63,12 @@ public static class PieceArt
 			hull.Static = true;
 			return root;
 		}
-		// The trigger on a pad is only for aiming. Riders test pads against the records.
+		// A trigger is only for aiming. Riders test pads and flags against the records.
 		var box = root.AddComponent<BoxCollider>();
 		box.Center = Vector3.Up * (info.Size.z / 2);
 		box.Scale = info.Size;
 		box.Static = true;
-		box.IsTrigger = info.Pad;
+		box.IsTrigger = !info.Blocks;
 		return root;
 	}
 

@@ -1,55 +1,64 @@
 namespace Overshoot;
 
-/// <summary>Thin lines on a surface: the building grid, the brush ring and the selection box. One mesh that is
-/// rewritten in place, so nothing is created while the crosshair moves.</summary>
-internal sealed class Sketch
+/// <summary>Flat lines and see-through walls that can be redrawn as often as the crosshair moves.</summary>
+public sealed class Sketch : Component
 {
-	const int Capacity = 3600;
-	readonly GameObject go;
-	readonly ModelRenderer draw;
-	readonly Mesh mesh;
-	readonly List<Vertex> vertices = new( Capacity );
+	const float Everywhere = 40000;
+	/// <summary>An ordinary mesh keeps the first shape it was drawn with. This kind is meant to change.</summary>
+	SceneDynamicObject shape;
 
-	public Sketch( GameObject parent, string name )
+	internal static Sketch On( GameObject parent, string name ) => Kit.Child( parent, name, Vector3.Zero, Rotation.Identity ).AddComponent<Sketch>();
+
+	public void Begin()
 	{
-		go = Kit.Child( parent, name, Vector3.Zero, Rotation.Identity );
-		mesh = new Mesh( Material.Load( "materials/dev/primary_white_emissive_trans.vmat" ) );
-		Fill();
-		mesh.CreateVertexBuffer( Capacity, vertices );
-		mesh.Bounds = BBox.FromPositionAndSize( Vector3.Zero, 40000 );
-		draw = go.AddComponent<ModelRenderer>();
-		draw.Model = Model.Builder.AddMesh( mesh ).Create();
-		draw.RenderType = ModelRenderer.ShadowRenderType.Off;
-		go.Enabled = false;
+		GameObject.Enabled = true;
+		if ( !shape.IsValid() )
+		{
+			shape = new SceneDynamicObject( Scene.SceneWorld )
+			{
+				Material = Material.Load( "materials/dev/primary_white_emissive_trans.vmat" ),
+				Bounds = BBox.FromPositionAndSize( Vector3.Zero, Everywhere )
+			};
+			shape.Flags.CastShadows = false;
+		}
+		shape.Clear();
+		shape.Init( Graphics.PrimitiveType.Triangles );
 	}
-
-	void Fill()
-	{
-		var rest = vertices.Count > 0 ? vertices[^1] : default;
-		while ( vertices.Count < Capacity ) vertices.Add( rest );
-	}
-
-	public void Begin() => vertices.Clear();
 
 	/// <summary>A flat stroke seen from above.</summary>
 	public void Line( Vector3 a, Vector3 b, float half )
 	{
-		if ( vertices.Count + 6 > Capacity ) return;
 		var side = Vector3.Cross( Vector3.Up, b - a ).Normal * half;
-		void Add( Vector3 p ) => vertices.Add( new Vertex { Position = p, Normal = Vector3.Up, Tangent = new Vector4( 1, 0, 0, 1 ), Color = new Color32( 255, 255, 255, 255 ) } );
-		Add( a - side ); Add( b - side ); Add( b + side );
-		Add( b + side ); Add( a + side ); Add( a - side );
+		Quad( a - side, b - side, b + side, a + side );
 	}
 
-	public void End( Color tint )
+	/// <summary>An upright strip along a line, seen from both sides.</summary>
+	public void Wall( Vector3 a, Vector3 b, float low, float high )
 	{
-		if ( vertices.Count == 0 ) { Hide(); return; }
-		Fill();
-		mesh.SetVertexBufferData( vertices, 0 );
-		draw.Tint = tint;
-		go.Enabled = true;
+		Vector3 bottom = Vector3.Up * low, top = Vector3.Up * high;
+		Quad( a + bottom, b + bottom, b + top, a + top );
+		Quad( b + bottom, a + bottom, a + top, b + top );
 	}
 
-	public void Hide() { if ( go.IsValid() ) go.Enabled = false; }
-	public bool IsValid => go.IsValid();
+	void Quad( Vector3 a, Vector3 b, Vector3 c, Vector3 d )
+	{
+		foreach ( var p in new[] { a, b, c, c, d, a } )
+			shape.AddVertex( new Vertex { Position = p, Normal = Vector3.Up, Tangent = new Vector4( 1, 0, 0, 1 ), Color = Color32.White } );
+	}
+
+	public void End( Color tint ) => shape.ColorTint = tint;
+
+	public void Hide()
+	{
+		if ( this.IsValid() ) GameObject.Enabled = false;
+	}
+
+	protected override void OnEnabled() => Reveal( true );
+	protected override void OnDisabled() => Reveal( false );
+	protected override void OnDestroy() => shape?.Delete();
+
+	void Reveal( bool visible )
+	{
+		if ( shape.IsValid() ) shape.RenderingEnabled = visible;
+	}
 }

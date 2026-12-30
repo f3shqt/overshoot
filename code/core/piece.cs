@@ -3,15 +3,18 @@ namespace Overshoot;
 public enum PieceKind : byte
 {
 	Block, HalfBlock, Wedge, LongRamp, Deck, SmallBank, SurfBank, BankedTurn,
-	BoostStrip, JumpPad, LaunchPad, Rebound, Boombox
+	BoostStrip, JumpPad, LaunchPad, Rebound, Boombox,
+	// 13 was a part that no longer exists. Old saves still contain it.
+	StartFlag = 14, CheckpointFlag, FinishFlag
 }
 
-public enum PieceGroup { Structure, Movement, Extras }
+public enum PieceGroup { Structure, Flags, Movement, Extras }
 
 /// <summary>One placed part. The origin is the centre of the base (or of the contact face for a mounted
 /// part). +X is forward and uphill, +Z is out of the surface. Mount is the part it is fixed to, 0 for ground.
+/// Two flags that name each other as Partner form a gate.
 /// This record is the whole saved and networked state of a part.</summary>
-public readonly record struct Piece( int Id, PieceKind Kind, Vector3 Position, Rotation Rotation, int Mount = 0 )
+public readonly record struct Piece( int Id, PieceKind Kind, Vector3 Position, Rotation Rotation, int Mount = 0, int Partner = 0 )
 {
 	public PieceInfo Info => PieceInfo.Of( Kind );
 	public Transform Pose => new( Position, Rotation );
@@ -32,13 +35,19 @@ public sealed class PieceInfo
 	/// <summary>Stands on a surface instead of snapping to the building grid.</summary>
 	public bool Prop { get; init; }
 	public bool Structure => !Pad && !Prop;
+	public bool Flag => Group == PieceGroup.Flags;
+	/// <summary>Riders collide with it.</summary>
+	public bool Blocks => !Pad && !Flag;
+	/// <summary>Null when the part is drawn by <see cref="PieceShapes"/>.</summary>
+	public string ImportedModel { get; init; }
 	/// <summary>Rises along +X. Zero for level parts.</summary>
 	public float Rise { get; init; }
 	public Vector3[][] Hulls { get; init; }
 
 	public static IReadOnlyList<PieceInfo> All { get; } = Catalogue();
-	public static PieceInfo Of( PieceKind kind ) => All[(int)kind];
-	public static bool Known( PieceKind kind ) => (int)kind < All.Count;
+	static readonly Dictionary<PieceKind, PieceInfo> byKind = All.ToDictionary( info => info.Kind );
+	public static PieceInfo Of( PieceKind kind ) => byKind[kind];
+	public static bool Known( PieceKind kind ) => byKind.ContainsKey( kind );
 
 	static PieceInfo[] Catalogue() => new[]
 	{
@@ -55,7 +64,11 @@ public sealed class PieceInfo
 		Plate( PieceKind.JumpPad, "Jump pad", "jump_pad", 60, 60 ),
 		Plate( PieceKind.LaunchPad, "Launch pad", "launch_pad", 60, 60 ),
 		Plate( PieceKind.Rebound, "Rebound plate", "rebound", 100, 100 ),
-		Prop_( PieceKind.Boombox, "Boombox", "boombox", 16, 30, 19 )
+		new() { Kind = PieceKind.Boombox, Name = "Boombox", Icon = "boombox", Group = PieceGroup.Extras, Prop = true,
+			ImportedModel = "models/factory/boombox.vmdl", Size = new( 16, 30, 19 ), Hulls = new[] { Box( 16, 30, 19 ) } },
+		Flagpole( PieceKind.StartFlag, "Start flag", "start_flag" ),
+		Flagpole( PieceKind.CheckpointFlag, "Checkpoint flag", "checkpoint_flag" ),
+		Flagpole( PieceKind.FinishFlag, "Finish flag", "finish_flag" )
 	};
 
 	static PieceInfo Solid( PieceKind kind, string name, string icon, float x, float y, float z ) => new()
@@ -78,9 +91,9 @@ public sealed class PieceInfo
 		Kind = kind, Name = name, Icon = icon, Group = PieceGroup.Movement, Pad = true, Size = new( x, y, 4 ), Hulls = new[] { Box( x, y, 4 ) }
 	};
 
-	static PieceInfo Prop_( PieceKind kind, string name, string icon, float x, float y, float z ) => new()
+	static PieceInfo Flagpole( PieceKind kind, string name, string icon ) => new()
 	{
-		Kind = kind, Name = name, Icon = icon, Group = PieceGroup.Extras, Prop = true, Size = new( x, y, z ), Hulls = new[] { Box( x, y, z ) }
+		Kind = kind, Name = name, Icon = icon, Group = PieceGroup.Flags, Prop = true, Size = new( 34, 34, 129 ), Hulls = new[] { Box( 34, 34, 129 ) }
 	};
 
 	static Vector3[] Box( float x, float y, float z )

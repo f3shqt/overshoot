@@ -11,13 +11,13 @@ public sealed partial class RiderMove
 	static readonly BBox Slim = new( new Vector3( -8, -8, 0 ), new Vector3( 8, 8, 72 ) );
 
 	Course watched;
-	Vector3 start, safe;
-	Angles startLook, safeLook;
-	bool hasSafe, above = true;
+	/// <summary>Somewhere to come back to.</summary>
+	readonly record struct Footing( Vector3 At, Angles Look );
+	Footing? start, checkpoint, safe;
+	bool above = true;
 	TimeSince sinceSafe;
 	RealTimeUntil settle;
 
-	public bool HasStart { get; private set; }
 	Course Course => Session.Current?.Course;
 
 	/// <summary>Restart from here from now on.</summary>
@@ -30,30 +30,31 @@ public sealed partial class RiderMove
 			Session.Current?.Notify( "Stand somewhere first" );
 			return;
 		}
-		start = at;
-		startLook = pc.EyeAngles;
-		HasStart = true;
+		start = new( at, pc.EyeAngles );
+		checkpoint = null;
+		Clock.Reset();
 		Session.Current?.Notify( "Run start set" );
 	}
 
-	/// <summary>Back to the run start, or to the last safe footing. Builds are never touched.</summary>
-	public void Restart()
+	/// <summary>Back to the last checkpoint with the time still running. Without one, back to the run start.</summary>
+	public void Return()
 	{
-		if ( IsProxy || !pc.IsValid() ) return;
-		var course = Course;
-		if ( course == null ) return;
-		int slot = rider.Slot;
-		var look = HasStart ? startLook : hasSafe ? safeLook : new Angles( 0, course.Preset.SpawnYaw, 0 );
-		Vector3 at;
-		if ( HasStart && Near( start, out at ) || !HasStart && hasSafe && Near( safe, out at ) ) { }
+		if ( IsProxy || !pc.IsValid() || Course is not { } course ) return;
+		if ( checkpoint == null ) Clock.Reset();
+		if ( (checkpoint ?? start ?? safe) is Footing back && Near( back.At, out var at ) ) Put( at, back.Look, Vector3.Zero );
 		else
 		{
-			look = new Angles( 0, course.Preset.SpawnYaw, 0 );
-			var spawn = course.Preset.SpawnFor( slot );
-			if ( !Near( spawn, out at ) ) at = OnTop( spawn );
+			var spawn = course.Preset.SpawnFor( rider.Slot );
+			Put( Near( spawn, out at ) ? at : OnTop( spawn ), new Angles( 0, course.Preset.SpawnYaw, 0 ), Vector3.Zero );
 		}
-		Put( at, look, Vector3.Zero );
 		Peak = idle = 0;
+	}
+
+	/// <summary>Give up this run and go back to its start.</summary>
+	public void Restart()
+	{
+		checkpoint = null;
+		Return();
 	}
 
 	/// <summary>Teleport with the feet at this point.</summary>
@@ -78,6 +79,7 @@ public sealed partial class RiderMove
 		thrown = false;
 		feet = at;
 		above = true;
+		raced = null;
 		Forget();
 	}
 
@@ -111,7 +113,7 @@ public sealed partial class RiderMove
 	{
 		var box = shape.Translate( at );
 		foreach ( var piece in course.Near( box ) )
-			if ( !piece.Info.Pad && Solids.Overlap( piece, box, skin ) ) return true;
+			if ( piece.Info.Blocks && Solids.Overlap( piece, box, skin ) ) return true;
 		return false;
 	}
 
@@ -168,9 +170,7 @@ public sealed partial class RiderMove
 		// All four corners need ground, so the player never comes back to the very edge they fell from.
 		for ( int i = 0; i < 4; i++ )
 			if ( Drop( at + new Vector3( i < 2 ? 20 : -20, i % 2 == 0 ? 20 : -20, 0 ), 12, 14 ) is < -14 or > 12 ) return;
-		safe = spot;
-		safeLook = pc.EyeAngles.WithPitch( 0 );
-		hasSafe = true;
+		safe = new( spot, pc.EyeAngles.WithPitch( 0 ) );
 	}
 
 	/// <summary>Falls and burials. True when the player was moved.</summary>
@@ -181,7 +181,7 @@ public sealed partial class RiderMove
 		var at = WorldPosition;
 		if ( at.z < course.Preset.KillZ || course.Preset.Water is float sea && at.z < sea - Sink )
 		{
-			Restart();
+			Return();
 			return true;
 		}
 		return !settle && Unbury( course, at );
@@ -194,7 +194,9 @@ public sealed partial class RiderMove
 		if ( watched != null ) watched.Applied -= OnApplied;
 		watched = course;
 		// Another world: nothing remembered from the old one is valid.
-		HasStart = hasSafe = false;
+		start = checkpoint = safe = null;
+		Clock.Reset();
+		Clock.ForgetRecords();
 		above = true;
 		Peak = 0;
 		Forget();
@@ -205,6 +207,7 @@ public sealed partial class RiderMove
 	{
 		// Colliders and terrain meshes may follow a few steps later, so keep checking for a moment.
 		if ( change == null || change.Added.Length + change.Terrain.Length + change.Shown.Length > 0 ) settle = .5f;
+		if ( change != null && change.Removed.Concat( change.Added ).Any( p => p.Info.Flag ) ) Clock.ForgetRecords();
 	}
 
 	/// <summary>Lift the player out of ground or parts that appeared around them.</summary>
