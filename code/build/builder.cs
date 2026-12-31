@@ -1,16 +1,16 @@
 namespace Overshoot;
 
-public sealed partial class Builder : Component
+public sealed class Builder : Component, ITool
 {
 	const string EditToolKey = "edit";
 	const float ClampVolume = .35f;
-	const float MinLevelLook = .2f;
 
 	public static Builder Current { get; private set; }
 
 	public bool Building => HeldItem.Length > 0;
 	public bool PaletteOpen { get; private set; }
-	public string Hint { get; private set; } = "";
+	public bool CapturesControl => PaletteOpen;
+	public string Hint => bench.Hint;
 	public int LastSlot { get; private set; }
 	public bool HoldsLastSlot => Building && HeldItem == hotbar[LastSlot];
 	public string HeldItem { get; private set; } = "";
@@ -19,40 +19,39 @@ public sealed partial class Builder : Component
 	public bool EditTool => HeldItem == EditToolKey;
 	public IReadOnlyList<string> Hotbar => hotbar.Keys;
 	public int HotbarHash => hotbar.Keys.Aggregate( 0, HashCode.Combine );
-	public int Count { get; private set; }
+	public int Count => bench.Count;
+	public bool IsDraggingLine => Count > 1;
 
-	public IReadOnlyList<Piece> PreviewPieces => plan?.Pieces ?? Array.Empty<Piece>();
-	public IReadOnlyCollection<int> Held => carriedIds ?? (IReadOnlyCollection<int>)selected;
-	public Vector3? BrushCentre => Tool != null ? brushCentre : null;
-	public float? BrushRadius => BrushCentre != null ? brushRadius : null;
+	public IReadOnlyList<Piece> PreviewPieces => bench.Planner.Plan?.Pieces ?? Array.Empty<Piece>();
+	public IReadOnlyCollection<int> Held => editing.HeldIds;
+	public Vector3? BrushCentre => Tool != null ? brush.Centre : null;
+	public float? BrushRadius => BrushCentre != null ? brush.Radius : null;
 	/// <summary>Overhead only. Structures go on this height unless the mouse is on a part. Null for the ground.</summary>
-	public float? WorkHeight { get; set; }
+	public float? WorkHeight
+	{
+		get => bench.Eye.WorkHeight;
+		set => bench.Eye.WorkHeight = value;
+	}
 
 	readonly HotbarSlots hotbar = new();
-	readonly BuildLessons lessons = new();
+	readonly Workbench bench = new();
+	readonly GroundBrush brush;
+	readonly PlaceTool placing;
+	readonly EditTool editing;
 	readonly UndoHistory history = new();
-	readonly BuildPreviews previews = new();
-	Session session;
-	Course course;
 	Change pendingUndo;
-	Hand hand;
 	bool wasOverhead;
 
-	CameraComponent View => session.IsValid() && session.Camera.IsValid() ? session.Camera : Scene.Camera;
-	Ray Eye => BuildView.Aim( View );
-	BBox[] RiderBodies => session.Bodies().ToArray();
-	static bool Clicked => BuildView.AcceptsClicks && Input.Pressed( "Attack1" );
-	bool InGesture => dragging || boxing || painting;
+	Session Session => bench.Session;
+	Course Course => bench.Course;
+	BuildTool HeldTool => EditTool ? editing : Tool != null ? brush : InHand != null ? placing : null;
+	bool InGesture => HeldTool?.InGesture == true;
 
-	Vector3 LevelLook
+	public Builder()
 	{
-		get
-		{
-			if ( !View.IsValid() ) return Vector3.Forward;
-			var rotation = View.WorldRotation;
-			bool looksStraightDown = rotation.Forward.WithZ( 0 ).Length <= MinLevelLook;
-			return looksStraightDown ? rotation.Up : rotation.Forward;
-		}
+		brush = new( bench );
+		placing = new( bench );
+		editing = new( bench );
 	}
 
 	protected override void OnEnabled() => Current = this;
@@ -60,33 +59,33 @@ public sealed partial class Builder : Component
 	protected override void OnStart()
 	{
 		hotbar.Load();
-		lessons.Load();
+		bench.Lessons.Load();
 	}
 
 	protected override void OnDestroy()
 	{
-		if ( session.IsValid() ) session.Committed -= OnCommitted;
-		previews.Destroy();
+		if ( Session.IsValid() ) Session.Committed -= OnCommitted;
+		bench.Previews.Destroy();
 		if ( Current == this ) Current = null;
 	}
 
 	protected override void OnUpdate()
 	{
 		FollowCurrentSession();
-		if ( !session.IsValid() || course == null || !session.Playing || !session.Local.IsValid() || !View.IsValid() )
+		if ( !Session.IsValid() || Course == null || !Session.Playing || !Session.Local.IsValid() || !bench.Eye.Camera.IsValid() )
 		{
 			PaletteOpen = false;
 			Rest();
 			return;
 		}
-		if ( wasOverhead != BuildView.Overhead )
+		if ( wasOverhead != Session.View.Overhead )
 		{
 			// A line begun from one view makes no sense in the other. The part itself stays in hand.
-			wasOverhead = BuildView.Overhead;
+			wasOverhead = Session.View.Overhead;
 			Rest();
 		}
 		TogglePalette();
-		if ( !session.Control )
+		if ( !Session.Control )
 		{
 			Rest();
 			return;
@@ -99,21 +98,21 @@ public sealed partial class Builder : Component
 			Rest();
 			return;
 		}
-		if ( BuildView.AcceptsClicks && Input.Pressed( "Attack2" ) ) BackOutOneStep();
+		if ( bench.Eye.AcceptsClicks && Input.Pressed( "Attack2" ) ) BackOutOneStep();
 		else UseHeldItem();
 	}
 
 	void FollowCurrentSession()
 	{
 		var current = Session.Current;
-		if ( current != session )
+		if ( current != Session )
 		{
-			if ( session.IsValid() ) session.Committed -= OnCommitted;
-			session = current;
-			if ( session.IsValid() ) session.Committed += OnCommitted;
+			if ( Session.IsValid() ) Session.Committed -= OnCommitted;
+			bench.Session = current;
+			if ( Session.IsValid() ) Session.Committed += OnCommitted;
 		}
-		if ( session?.Course == course ) return;
-		course = session?.Course;
+		if ( Session?.Course == Course ) return;
+		bench.Course = Session?.Course;
 		PutAway();
 		history.Clear();
 		pendingUndo = null;
@@ -121,16 +120,20 @@ public sealed partial class Builder : Component
 
 	void TogglePalette()
 	{
-		bool replacedByOverheadBar = BuildView.Overhead;
+		bool replacedByOverheadBar = Session.View.Overhead;
 		if ( replacedByOverheadBar ) PaletteOpen = false;
-		else if ( Radio.Current?.PanelOpen != true && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
+		else if ( (PaletteOpen || Session.Control) && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
 	}
 
 	void UseHeldItem()
 	{
-		if ( EditTool ) EditUpdate();
-		else if ( Tool is GroundTool tool ) GroundUpdate( tool );
-		else if ( InHand != null ) PlaceUpdate();
+		bool copies = HeldTool == placing && !placing.InGesture && Input.Pressed( "Duplicate" );
+		if ( copies && bench.Eye.HoveredPieceId() is int hovered )
+		{
+			Take( EditToolKey );
+			editing.PickUp( new[] { hovered }, copy: true );
+		}
+		else HeldTool?.Update();
 	}
 
 	public void Assign( int slot, string key ) => hotbar.Assign( slot, key );
@@ -150,17 +153,26 @@ public sealed partial class Builder : Component
 		HeldItem = key;
 		int slot = hotbar.SlotOf( key );
 		if ( slot >= 0 && hotbar[LastSlot] != key ) LastSlot = slot;
-		if ( item?.Kind is PieceKind kind ) hand = new( kind, Placing.NearestQuarter( LevelLook ) );
+		if ( Tool is GroundTool tool ) brush.Tool = tool;
+		if ( item?.Kind is PieceKind kind ) bench.Planner.Hand = new( kind, Placing.NearestQuarter( bench.Eye.LevelLook ) );
 	}
 
 	public void PutAway()
 	{
 		LetGo();
 		HeldItem = "";
-		Hint = "";
+		bench.Hint = "";
 	}
 
-	public bool Cancel()
+	void ITool.ClosePanel() => ClosePalette();
+
+	public void Close()
+	{
+		ClosePalette();
+		PutAway();
+	}
+
+	public bool TryStepBack()
 	{
 		if ( PaletteOpen )
 		{
@@ -174,39 +186,16 @@ public sealed partial class Builder : Component
 
 	void BackOutOneStep()
 	{
-		if ( InGesture || carried != null || selected.Count > 0 ) LetGo();
+		if ( InGesture || editing.HoldsParts ) LetGo();
 		else PutAway();
 	}
 
-	void LetGo()
-	{
-		StopGesture();
-		carried = null;
-		carriedIds = null;
-		selected.Clear();
-		ClearPreview();
-	}
+	void LetGo() => HeldTool?.LetGo();
 
 	void Rest()
 	{
-		Hint = "";
-		if ( InGesture ) StopGesture();
-		ClearPreview();
-	}
-
-	void StopGesture()
-	{
-		dragging = boxing = painting = false;
-		flattenHeight = null;
-		Count = 0;
-	}
-
-	void ClearPreview()
-	{
-		ForgetPlan();
-		brushCentre = null;
-		previews.HideAll();
-		CourseView.Current?.Highlight( null );
+		bench.Hint = "";
+		HeldTool?.Rest();
 	}
 
 	void ChooseItem()
@@ -225,9 +214,9 @@ public sealed partial class Builder : Component
 			return;
 		}
 		int step = Input.Pressed( "SlotNext" ) ? 1 : Input.Pressed( "SlotPrev" ) ? -1 : 0;
-		float wheel = BuildView.Overhead ? 0 : Input.MouseWheel.y;
-		if ( wheel != 0 && Tool != null ) ResizeBrush( wheel > 0 ? WheelRadiusStep : -WheelRadiusStep );
-		else if ( wheel != 0 && !dragging && carried == null ) step = wheel > 0 ? -1 : 1;
+		float wheel = Session.View.Overhead ? 0 : Input.MouseWheel.y;
+		if ( wheel != 0 && Tool != null ) brush.ResizeByWheel( wheel );
+		else if ( wheel != 0 && !placing.InGesture && !editing.IsCarrying ) step = wheel > 0 ? -1 : 1;
 		if ( step != 0 ) StepThroughSlots( step );
 	}
 
@@ -246,15 +235,15 @@ public sealed partial class Builder : Component
 
 	void OnCommitted( Change change )
 	{
-		if ( change == null || !session.Local.IsValid() || change.Author != session.Local.Slot ) return;
-		if ( change.Terrain.Length > 0 ) dabAnswerDue = 0;
+		if ( change == null || !Session.Local.IsValid() || change.Author != Session.Local.Slot ) return;
+		if ( change.Terrain.Length > 0 ) brush.DabAnswered();
 		if ( pendingUndo != null && Editing.WriteSameRecords( pendingUndo, change ) )
 		{
 			pendingUndo = null;
 			return;
 		}
 		if ( change.Added.Length > 0 ) PlayClamp( change.Added[0].Position );
-		history.Add( change, stroke );
+		history.Add( change, brush.Stroke );
 	}
 
 	static void PlayClamp( Vector3 position )
@@ -265,36 +254,24 @@ public sealed partial class Builder : Component
 
 	void Undo()
 	{
-		if ( InGesture || carried != null )
+		if ( InGesture || editing.IsCarrying )
 		{
 			LetGo();
 			return;
 		}
 		if ( history.IsEmpty )
 		{
-			session.Notify( "Nothing to undo" );
+			Session.Notify( "Nothing to undo" );
 			return;
 		}
 		var undo = history.TakeLast().Inverse();
 		if ( undo.IsEmpty ) return;
-		if ( course.FindProblem( undo, RiderBodies ) is string problem )
+		if ( Course.FindProblem( undo, bench.RiderBodies ) is string problem )
 		{
-			session.Notify( $"Can't undo that. {problem}" );
+			Session.Notify( $"Can't undo that. {problem}" );
 			return;
 		}
 		pendingUndo = undo;
-		session.Submit( undo );
-	}
-
-	bool TrySubmit( Change change )
-	{
-		if ( change == null || change.IsEmpty ) return false;
-		if ( course.FindProblem( change, RiderBodies ) is string problem )
-		{
-			session.Notify( problem );
-			return false;
-		}
-		session.Submit( change );
-		return true;
+		Session.Submit( undo );
 	}
 }

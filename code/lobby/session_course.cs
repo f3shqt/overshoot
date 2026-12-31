@@ -2,7 +2,6 @@ namespace Overshoot;
 
 public sealed partial class Session
 {
-	const int MaxRequestBytes = 96 * 1024;
 	const int NoAuthor = -1;
 
 	public event Action<Change> Committed;
@@ -15,7 +14,7 @@ public sealed partial class Session
 
 	public void Submit( Change change )
 	{
-		if ( AtTitle || Busy || Course == null || change == null || change.IsEmpty ) return;
+		if ( !InWorld || Course == null || change == null || change.IsEmpty ) return;
 		if ( Host ) CommitOwnChange( change );
 		else if ( Link.IsValid() ) RequestChange( change );
 	}
@@ -29,11 +28,11 @@ public sealed partial class Session
 	void RequestChange( Change change )
 	{
 		var bytes = change.Encode();
-		if ( bytes.Length > MaxRequestBytes ) Notify( "Too many pieces at once" );
+		if ( bytes.Length > Link.MaxRequestBytes ) Notify( "Too many pieces at once" );
 		else Link.Request( bytes );
 	}
 
-	string CommitOrExplain( Change request, int author )
+	internal string CommitOrExplain( Change request, int author )
 	{
 		bool undecodable = request.HiddenScenery.Length > Change.MaxScenery || request.ShownScenery.Length > Change.MaxScenery;
 		if ( undecodable ) return "Too many rocks at once";
@@ -52,9 +51,16 @@ public sealed partial class Session
 		if ( Online ) Link.Commit( revision, change.Encode() );
 	}
 
-	void ApplyCommitted( Change change )
+	internal void ApplyCommitted( Change change )
 	{
 		Course.Apply( change );
 		Committed?.Invoke( change );
+	}
+
+	internal void CatchUp( Change missed, int revision, int nextId )
+	{
+		if ( !missed.IsEmpty ) Course.Apply( missed );
+		Course.Resume( revision, nextId );
+		if ( !missed.IsEmpty ) Committed?.Invoke( missed );
 	}
 }

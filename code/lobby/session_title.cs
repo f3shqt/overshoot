@@ -2,63 +2,47 @@ namespace Overshoot;
 
 public sealed partial class Session
 {
-	readonly Archive archive = new( new GameDataStorage() );
-	List<SavedWorld> saves = new();
+	readonly SaveLibrary library = new( new GameDataStorage() );
 
-	public IReadOnlyList<SavedWorld> Saves => saves;
-	public SavedWorld Latest => saves.FirstOrDefault( save => save.Playable );
+	public IReadOnlyList<SavedWorld> Saves => library.Saves;
+	public SavedWorld Latest => library.Latest;
 
-	bool CanChooseWorld => AtTitle && !Busy && Host;
+	bool CanChooseWorld => AtTitle && Host;
 
 	void ShowTitle( string message = "" )
 	{
 		using var scope = Scene.Push();
 		ClearWorld();
-		AtTitle = true;
-		Online = MenuOpen = Busy = LeaveBlockedByFailedSave = LastSaveFailed = waitingForLobby = Opening = false;
+		phase = Phase.Title;
+		Online = MenuOpen = LeaveBlockedByFailedSave = Opening = false;
 		WorldName = Notice = "";
 		worldSave = WorldSave.None;
-		Status = message;
-		RefreshSaves();
+		if ( Host ) library.Refresh();
+		Status = library.Problem.Length > 0 ? library.Problem : message;
 		var preset = Worlds.Find( Latest?.Preset ?? "" ) ?? Worlds.All[0];
 		CreateTitleBackdrop( CreateNewCourse( preset ) );
 		Menu?.Opened();
 	}
 
-	void DisconnectAndShowTitle( string message = "" )
+	internal void DisconnectAndShowTitle( string message = "" )
 	{
 		if ( Online || Opening ) Networking.Disconnect();
 		if ( IsValid ) ShowTitle( message );
 	}
 
-	void RefreshSaves()
+	public SavedWorld Rename( SavedWorld save, string name ) => CanChooseWorld ? ShowingProblem( library.Rename( save, name ) ) : null;
+	public SavedWorld Duplicate( SavedWorld save ) => CanChooseWorld ? ShowingProblem( library.Duplicate( save ) ) : null;
+
+	public void Delete( SavedWorld save )
 	{
-		saves = new();
-		if ( !Host ) return;
-		try { saves = archive.ListNewestFirst(); }
-		catch ( Exception ) { Status = "Saved worlds are unavailable."; }
+		if ( !CanChooseWorld ) return;
+		library.Delete( save );
+		Status = library.Problem;
 	}
 
-	public SavedWorld Rename( SavedWorld save, string name ) => ManageSaves( () => archive.Rename( save.Id, name ) );
-	public SavedWorld Duplicate( SavedWorld save ) => ManageSaves( () => archive.Duplicate( save.Id ) );
-
-	public void Delete( SavedWorld save ) => ManageSaves( () =>
+	SavedWorld ShowingProblem( SavedWorld result )
 	{
-		archive.Delete( save.Id );
-		return null;
-	} );
-
-	SavedWorld ManageSaves( Func<SavedWorld> manage )
-	{
-		if ( !CanChooseWorld ) return null;
-		Status = "";
-		SavedWorld result = null;
-		string problem = "";
-		try { result = manage(); }
-		catch ( SaveException e ) { problem = $"{e.Message}."; }
-		catch ( Exception ) { problem = "That did not work. Your files are unchanged."; }
-		RefreshSaves();
-		if ( problem.Length > 0 ) Status = problem;
+		Status = library.Problem;
 		return result;
 	}
 }

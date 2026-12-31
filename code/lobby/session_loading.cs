@@ -5,29 +5,17 @@ public sealed partial class Session
 	const float BuildTimeoutSeconds = 30;
 	// The loading screen has to be up before the heavy work.
 	const int FramesBeforeBuild = 2;
-	const int MaxCancelSteps = 8;
-	const int HostSlot = 0;
-
-	sealed record ReadableSave( WorldFile File, CourseState State, bool RecoveredFromDamage );
+	internal const int HostSlot = 0;
 
 	Func<Course> createPendingCourse;
 	int framesUntilBuild;
-	bool waitingForLobby;
 	TimeUntil connectionTimeout;
 	GameObject scenery, authority;
 
 	public void StartNew( string presetKey, bool online )
 	{
 		if ( !CanChooseWorld || Worlds.Find( presetKey ) is not { } preset ) return;
-		var save = new WorldSave( archive, Archive.NewId(), UnusedWorldName( preset.Name ), DateTime.UtcNow.Ticks, onDisk: false );
-		BeginLoading( online, save, () => CreateNewCourse( preset ) );
-	}
-
-	string UnusedWorldName( string presetName )
-	{
-		var name = presetName;
-		for ( int number = 2; saves.Any( save => save.Name == name ); number++ ) name = $"{presetName} {number}";
-		return name;
+		BeginLoading( online, library.StartNew( preset.Name ), () => CreateNewCourse( preset ) );
 	}
 
 	public void Load( SavedWorld saved, bool online )
@@ -38,28 +26,16 @@ public sealed partial class Session
 			Status = "That world is not in this version.";
 			return;
 		}
-		if ( ReadOrNull( saved ) is not { } readable )
+		if ( library.OpenOrNull( saved ) is not { } opened )
 		{
-			RefreshSaves();
+			library.Refresh();
 			Status = "Could not read that world. Its files have been kept.";
 			return;
 		}
-		var save = new WorldSave( archive, saved.Id, readable.File.Name, readable.File.CreatedTicks, onDisk: true );
-		BeginLoading( online, save, () => RestoreSavedCourse( readable, preset ) );
+		BeginLoading( online, opened.Save, () => RestoreSavedCourse( opened, preset ) );
 	}
 
-	ReadableSave ReadOrNull( SavedWorld saved )
-	{
-		try
-		{
-			var (file, recoveredFromDamage) = archive.Open( saved.Id );
-			var state = CourseState.DecodeOrNull( file?.EncodedCourse );
-			return state == null ? null : new( file, state, recoveredFromDamage );
-		}
-		catch ( Exception ) { return null; }
-	}
-
-	Course RestoreSavedCourse( ReadableSave save, WorldPreset preset )
+	Course RestoreSavedCourse( OpenedSave save, WorldPreset preset )
 	{
 		var (course, droppedCount) = CourseRestorer.Restore( save.State, preset );
 		if ( droppedCount == 1 ) Notify( "One part no longer fits and was left out" );
@@ -84,7 +60,7 @@ public sealed partial class Session
 			return;
 		}
 		Online = online || Networking.IsActive;
-		Busy = true;
+		phase = Phase.Building;
 		WorldName = save.Name;
 		worldSave = save;
 		Status = "Building the world…";
@@ -95,7 +71,7 @@ public sealed partial class Session
 
 	void AdvanceLoading()
 	{
-		if ( createPendingCourse != null )
+		if ( phase == Phase.Building )
 		{
 			framesUntilBuild--;
 			if ( framesUntilBuild <= 0 ) BuildPendingWorld();
@@ -106,10 +82,10 @@ public sealed partial class Session
 			DisconnectAndShowTitle( "Connection timed out. Check s&box and try again." );
 			return;
 		}
-		if ( Networking.IsClient ) AdvanceJoining();
-		else if ( waitingForLobby ) AdvanceWaitingForLobby();
+		if ( phase == Phase.OpeningLobby ) AdvanceOpeningLobby();
 		else if ( Online && FriendsLobby.IsClosed ) ShowTitle( "The lobby closed." );
-		if ( !AtTitle && Local.IsValid() && Local.StockController.Body.IsValid() ) EnterPlay();
+		else if ( phase == Phase.Joining ) AdvanceJoining();
+		if ( Busy && Local.IsValid() && Local.StockController.Body.IsValid() ) EnterPlay();
 	}
 
 	void BuildPendingWorld()
@@ -120,7 +96,6 @@ public sealed partial class Session
 		{
 			using var scope = Scene.Push();
 			ClearWorld();
-			AtTitle = false;
 			CreatePlayableWorld( createCourse() );
 			worldSave.StartTracking( Course );
 			if ( Online ) StartLobby();
@@ -136,18 +111,16 @@ public sealed partial class Session
 	void StartLobby()
 	{
 		Status = "Starting a friends lobby…";
-		waitingForLobby = true;
+		phase = Phase.OpeningLobby;
 		if ( !FriendsLobby.TryOpen() ) ShowTitle( "Could not start the lobby. Check your s&box connection." );
 	}
 
-	void AdvanceWaitingForLobby()
+	void AdvanceOpeningLobby()
 	{
-		if ( !Networking.IsActive || !Networking.IsHost ) return;
-		waitingForLobby = false;
-		StartHosting();
+		if ( Networking.IsActive && Networking.IsHost ) StartHosting();
 	}
 
-	void CreatePlayableWorld( Course course )
+	internal void CreatePlayableWorld( Course course )
 	{
 		Camera.FieldOfView = PlayFieldOfView;
 		CreateScenery( course, showroom: false );
@@ -165,6 +138,7 @@ public sealed partial class Session
 
 	void StartHosting()
 	{
+		phase = Phase.Spawning;
 		using var scope = Scene.Push();
 		authority = new GameObject( true, "Authority" ) { NetworkMode = NetworkMode.Never };
 		Link = authority.AddComponent<Link>();
@@ -177,31 +151,7 @@ public sealed partial class Session
 			DisconnectAndShowTitle( "The lobby could not share this world. Please try again." );
 			return;
 		}
-		TrySpawnRider( Connection.Local, HostSlot );
-	}
-
-	bool TrySpawnRider( Connection owner, int slot )
-	{
-		using var scope = Scene.Push();
-		var riderObject = new GameObject( true, $"Rider {slot + 1}" ) { NetworkMode = NetworkMode.Never };
-		riderObject.WorldPosition = SpawnSearch.Find( Course, slot, feet => StandingRoom.IsFreeOfRidersAndScenery( Scene, feet, Bodies() ) );
-		riderObject.Tags.Add( "player" );
-		var stockController = riderObject.AddComponent<PlayerController>();
-		stockController.ThirdPerson = false;
-		stockController.ToggleCameraModeButton = "";
-		stockController.EyeAngles = new Angles( 0, Course.Preset.SpawnYaw, 0 );
-		var rider = riderObject.AddComponent<Rider>();
-		rider.Slot = slot;
-		riderObject.AddComponent<RiderMovement>();
-		riderObject.AddComponent<RiderRadio>();
-		riderObject.AddComponent<RiderPresence>();
-		if ( Online && !FriendsLobby.TryShare( riderObject, owner ) )
-		{
-			riderObject.Destroy();
-			return false;
-		}
-		Bind( rider );
-		return true;
+		RiderSpawner.TrySpawn( this, Connection.Local, HostSlot );
 	}
 
 	internal void Bind( Rider rider )
@@ -212,24 +162,22 @@ public sealed partial class Session
 
 	void EnterPlay()
 	{
-		Busy = false;
+		phase = Phase.Playing;
 		Status = "";
-		nextAutosave = AutosaveSeconds;
 		ShowLoadingNoticeForItsFullTime();
-		if ( Online && Host ) WelcomeConnectedGuests();
+		if ( !Host ) return;
+		worldSave.PostponeAutosave();
+		if ( Online ) Guests.WelcomeConnected();
 	}
 
 	void ShowLoadingNoticeForItsFullTime() => sinceNotice = 0;
 
 	void ClearWorld()
 	{
-		CloseTools();
-		if ( Host && !AtTitle )
-			for ( int slot = 0; slot < Capacity; slot++ )
-				Radio.Current?.Forget( slot );
-		guests.Clear();
-		changeFeed = null;
-		chunkJoiner = null;
+		foreach ( var tool in Tools ) tool.Close();
+		for ( int slot = 0; slot < Capacity; slot++ ) StopMusicFrom( slot );
+		Guests.Clear();
+		Joined = null;
 		// Disconnect ends the transport, but the scene and its networked roots stay.
 		foreach ( var rider in Scene.GetAll<Rider>().ToArray() ) rider.GameObject.DestroyImmediate();
 		foreach ( var link in Scene.GetAll<Link>().ToArray() ) link.GameObject.DestroyImmediate();
@@ -241,13 +189,8 @@ public sealed partial class Session
 		Course = null;
 	}
 
-	static void CloseTools()
+	internal void StopMusicFrom( int slot )
 	{
-		Builder.Current?.ClosePalette();
-		for ( int step = 0; step < MaxCancelSteps && Builder.Current?.Cancel() == true; step++ ) { }
-		Radio.Current?.ClosePanel();
-		// Leave, not Exit: Exit first takes back a drop that is still being placed.
-		OverheadEditor.Current?.Leave();
-		BuildView.Reset();
+		if ( Link.IsValid() ) Link.GetComponent<RadioLink>()?.Forget( slot );
 	}
 }

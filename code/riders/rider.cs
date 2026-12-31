@@ -29,7 +29,7 @@ public sealed class Rider : Component
 	{
 		var session = Session.Current;
 		if ( IsProxy || !session.IsValid() || !StockController.IsValid() ) return;
-		bool onFoot = session.Control && !BuildView.Overhead;
+		bool onFoot = session.Control && !session.View.Overhead;
 		StockController.UseInputControls = onFoot;
 		StockController.UseLookControls = onFoot;
 		if ( !onFoot ) StockController.WishVelocity = Vector3.Zero;

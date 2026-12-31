@@ -1,6 +1,6 @@
 namespace Overshoot;
 
-public sealed class OverheadEditor : Component, ICameraModifier
+public sealed class OverheadEditor : Component, ICameraModifier, ITool
 {
 	const int AfterRiderCamera = 300;
 	const float GlideSeconds = .35f, SteeringRate = 14, VisitingRate = 5, FocusHeightRate = 3;
@@ -14,12 +14,14 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	const float FigureVisibleBlend = .3f;
 
 	public static OverheadEditor Current { get; private set; }
-	public string Hint => hints?.Line ?? "";
+	public string HintOverride => active ? hints?.Line ?? "" : null;
+	public IBuildView View => view;
 	public bool Dropping { get; private set; }
 	internal static bool MouseOverInterface { get; set; }
 
 	int ICameraModifier.CameraOrder => AfterRiderCamera;
 
+	readonly OverheadView view = new();
 	bool active;
 	float overheadShare;
 	OverheadLens lens, goalLens;
@@ -74,8 +76,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		lift = 0;
 		active = true;
 		MouseOverInterface = Dropping = false;
-		BuildView.Overhead = true;
-		BuildView.AcceptsClicks = false;
+		view.Enter();
 		Mouse.Visibility = MouseVisibility.Visible;
 		UpdateView();
 		UpdateCursor();
@@ -102,12 +103,23 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		previousDistance = goalLens.Distance;
 		previousPitch = goalLens.Pitch;
 		if ( Builder.Current.IsValid() ) Builder.Current.WorkHeight = WorkLevel.OnTheGround;
-		BuildView.Overhead = false;
-		// Clicks count again only once the camera has glided home.
-		BuildView.AcceptsClicks = false;
+		view.Leave();
 		Mouse.Visibility = MouseVisibility.Auto;
 		hints.Clear();
 		workGrid?.Hide();
+	}
+
+	public bool TryStepBack()
+	{
+		if ( !active ) return false;
+		Exit();
+		return true;
+	}
+
+	public void Close()
+	{
+		Leave();
+		view.AcceptsClicks = true;
 	}
 
 	void Release()
@@ -122,7 +134,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	void FinishGlideHome()
 	{
 		overheadShare = 0;
-		BuildView.AcceptsClicks = true;
+		view.AcceptsClicks = true;
 		cameraLoan?.GiveBackFog();
 		if ( Session.Current?.Course == course ) cameraLoan?.GiveBackView();
 		cameraLoan = null;
@@ -169,9 +181,9 @@ public sealed class OverheadEditor : Component, ICameraModifier
 
 	static bool IsStructure( Piece piece ) => piece.Info.IsStructure;
 
-	Aim AimAtMouse() => Aiming.Cast( course, BuildView.CursorRay.Position, BuildView.CursorRay.Forward, BuildView.Reach, IsStructure );
+	Aim AimAtMouse() => Aiming.Cast( course, view.CursorRay.Position, view.CursorRay.Forward, view.Reach, IsStructure );
 
-	Aim AimAtLevel( float level ) => Aiming.OnPlane( course, BuildView.CursorRay.Position, BuildView.CursorRay.Forward, BuildView.Reach, level );
+	Aim AimAtLevel( float level ) => Aiming.OnPlane( course, view.CursorRay.Position, view.CursorRay.Forward, view.Reach, level );
 
 	public void Visit( RiderPresence friend )
 	{
@@ -235,7 +247,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		UpdateCursor();
 
 		bool mouseInWorld = control && overheadShare >= 1 && !orbiting && !MouseOverInterface;
-		BuildView.AcceptsClicks = mouseInWorld && !Dropping;
+		view.AcceptsClicks = mouseInWorld && !Dropping;
 		var landing = mouseInWorld && Dropping ? FindLanding() : null;
 		if ( mouseInWorld ) HandleWorldInput();
 		if ( !active ) return;
@@ -316,7 +328,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( !straightDown ) look = Rotation.LookAt( towardFocus );
 	}
 
-	void UpdateCursor() => BuildView.CursorRay = OverheadLens.RayThroughPixel( eye, look, Mouse.Position, Screen.Size );
+	void UpdateCursor() => view.CursorRay = OverheadLens.RayThroughPixel( eye, look, Mouse.Position, Screen.Size );
 
 	void MoveWorkLevel( int layers )
 	{

@@ -88,7 +88,7 @@ public sealed partial class RiderMovement : Component, PlayerController.IEvents,
 	void HandleRunKeys()
 	{
 		var session = Session.Current;
-		if ( !session.IsValid() || !session.Control || BuildView.Overhead ) return;
+		if ( !session.IsValid() || !session.Control || session.View.Overhead ) return;
 		if ( Input.Pressed( "SetStart" ) ) SetStart();
 		if ( Input.Pressed( "Restart" ) ) Restart();
 	}

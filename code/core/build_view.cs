@@ -1,19 +1,20 @@
 namespace Overshoot;
 
-public static class BuildView
+public interface IBuildView
 {
-	const float OnFootReach = 900, OverheadReach = 60000;
+	bool Overhead { get; }
+	bool AcceptsClicks { get; }
+	float Reach { get; }
+	Ray Aim( CameraComponent camera );
+}
 
-	public static bool Overhead { get; internal set; }
-	internal static Ray CursorRay { get; set; }
-	public static bool AcceptsClicks { get; internal set; } = true;
-	public static float Reach => Overhead ? OverheadReach : OnFootReach;
+public sealed class OnFootView : IBuildView
+{
+	public static readonly OnFootView Instance = new();
+	const float ReachOnFoot = 900;
 
-	public static Ray Aim( CameraComponent camera ) => Overhead ? CursorRay : new Ray( camera.WorldPosition, camera.WorldRotation.Forward );
-
-	internal static void Reset()
-	{
-		Overhead = false;
-		AcceptsClicks = true;
-	}
+	public bool Overhead => false;
+	public bool AcceptsClicks => true;
+	public float Reach => ReachOnFoot;
+	public Ray Aim( CameraComponent camera ) => new( camera.WorldPosition, camera.WorldRotation.Forward );
 }

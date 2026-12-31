@@ -8,16 +8,15 @@ public sealed partial class Session
 
 	public bool Opening { get; private set; }
 	public bool LeaveBlockedByFailedSave { get; private set; }
-	public bool LastSaveFailed { get; private set; }
-	public bool CanInvite => Online && Host && !Busy && Networking.IsActive && PlayerCount < Capacity;
+	public bool LastSaveFailed => worldSave.LastWriteFailed;
+	public bool CanInvite => Online && Host && InWorld && Networking.IsActive && Guests.HasRoom;
 
-	bool CanSave => Host && !AtTitle && !Busy && worldSave.HasFolder;
+	bool CanSave => Host && InWorld && worldSave.HasFolder;
 
 	public void OpenMenu()
 	{
 		if ( !Playing ) return;
-		Builder.Current?.ClosePalette();
-		Radio.Current?.ClosePanel();
+		foreach ( var tool in Tools ) tool.ClosePanel();
 		MenuOpen = true;
 		LeaveBlockedByFailedSave = false;
 		Status = "";
@@ -35,14 +34,14 @@ public sealed partial class Session
 
 	public void Leave()
 	{
-		if ( AtTitle || Busy ) return;
+		if ( !InWorld ) return;
 		if ( Host && !worldSave.IsUpToDate( Course ) && !TrySave() ) LeaveBlockedByFailedSave = true;
 		else LeaveAsIs();
 	}
 
 	public void LeaveWithoutSaving()
 	{
-		if ( AtTitle || Busy || !LeaveBlockedByFailedSave ) return;
+		if ( !InWorld || !LeaveBlockedByFailedSave ) return;
 		LeaveAsIs();
 	}
 
@@ -57,28 +56,10 @@ public sealed partial class Session
 
 	void AutosaveWhenDue()
 	{
-		if ( !Host || !nextAutosave ) return;
-		if ( worldSave.HasNewChanges( Course ) && !TrySave() ) Notify( "Could not save. Trying again soon" );
-		nextAutosave = AutosaveSeconds;
+		if ( CanSave && !worldSave.TryAutosave( Course ) ) Notify( "Could not save. Trying again soon" );
 	}
 
-	bool TrySave()
-	{
-		if ( !CanSave || Course == null ) return false;
-		nextAutosave = AutosaveSeconds;
-		try
-		{
-			worldSave.Write( Course );
-			LastSaveFailed = false;
-			return true;
-		}
-		catch ( Exception e )
-		{
-			Log.Warning( $"Save failed: {e.Message}" );
-			LastSaveFailed = true;
-			return false;
-		}
-	}
+	bool TrySave() => CanSave && Course != null && worldSave.TryWrite( Course );
 
 	public void OpenFriends()
 	{
@@ -98,7 +79,7 @@ public sealed partial class Session
 
 	public void OpenToFriends()
 	{
-		if ( Online || Opening || !Host || AtTitle || Busy ) return;
+		if ( Online || Opening || !Host || !InWorld ) return;
 		if ( Networking.IsConnecting || !FriendsLobby.TryOpen() )
 		{
 			Status = "Could not start the lobby. Check your s&box connection.";
@@ -127,7 +108,7 @@ public sealed partial class Session
 			return;
 		}
 		Notify( "Friends can join now" );
-		WelcomeConnectedGuests();
+		Guests.WelcomeConnected();
 		if ( MenuOpen ) OpenFriends();
 	}
 
