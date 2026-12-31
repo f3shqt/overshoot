@@ -8,14 +8,12 @@ internal sealed class RadioFrameGate
 	const double FirstFrameSeconds = 25, NextFrameSeconds = 15;
 	const int FewestFramesOfPlayableTrack = 10;
 
-	double lastFrameAt, budgetCountedAt;
-	float budget = BurstFrames;
+	readonly Allowance frames = new( FramesPerSecond, BurstFrames );
+	double lastFrameAt;
 	int admitted, newest;
 	uint admittedBeforeNewest;
 
 	internal bool PlayedTooLittle => admitted < FewestFramesOfPlayableTrack;
-
-	internal RadioFrameGate( double now ) => budgetCountedAt = now;
 
 	internal static bool IsWellFormed( int sequence, byte[] block ) =>
 		sequence is >= 1 and <= MaxSequence && RadioAudio.Valid( block );
@@ -33,7 +31,7 @@ internal sealed class RadioFrameGate
 	{
 		int lead = sequence - newest;
 		if ( lead < -ReorderWindow || lead <= 0 && (admittedBeforeNewest & AgeBit( -lead )) != 0 ) return false;
-		if ( !TrySpendBudget( now ) ) return false;
+		if ( !frames.Take( now ) ) return false;
 		lastFrameAt = now;
 		admitted++;
 		if ( lead > 0 )
@@ -46,13 +44,4 @@ internal sealed class RadioFrameGate
 	}
 
 	static uint AgeBit( int age ) => 1u << age;
-
-	bool TrySpendBudget( double now )
-	{
-		budget = Math.Min( BurstFrames, budget + (float)((now - budgetCountedAt) * FramesPerSecond) );
-		budgetCountedAt = now;
-		if ( budget < 1 ) return false;
-		budget--;
-		return true;
-	}
 }

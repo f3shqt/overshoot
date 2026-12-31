@@ -35,7 +35,13 @@ public sealed class PieceInfo
 	public bool IsPad { get; init; }
 	public bool IsProp { get; init; }
 	public bool IsStructure => !IsPad && !IsProp;
+	public bool CanDragLine { get; init; } = true;
+	public bool HasFlatFaces { get; init; } = true;
 	public float Rise { get; init; }
+	/// <summary>Null for a part whose model is built from its shape.</summary>
+	public string ModelPath { get; init; }
+	public float ModelYaw { get; init; }
+	public float PlacementYaw { get; init; }
 	/// <summary>Each hull must be convex.</summary>
 	public Vector3[][] Hulls { get; init; }
 
@@ -57,7 +63,8 @@ public sealed class PieceInfo
 		PadPiece( PieceKind.JumpPad, "Jump pad", "jump_pad", 60, 60 ),
 		PadPiece( PieceKind.LaunchPad, "Launch pad", "launch_pad", 60, 60 ),
 		PadPiece( PieceKind.Rebound, "Rebound plate", "rebound", 100, 100 ),
-		PropPiece( PieceKind.Boombox, "Boombox", "boombox", 16, 30, 19 )
+		// The boombox was modelled facing right. Its speakers belong on +X like everything else in the kit.
+		PropPiece( PieceKind.Boombox, "Boombox", "boombox", 16, 30, 19, "models/factory/boombox.vmdl", modelYaw: 90, placementYaw: 180 )
 	};
 
 	static PieceInfo BoxPiece( PieceKind kind, string name, string icon, float length, float width, float height ) => new()
@@ -75,7 +82,8 @@ public sealed class PieceInfo
 	static PieceInfo BankedTurnPiece( PieceKind kind, string name, string icon ) => new()
 	{
 		Kind = kind, Name = name, Icon = icon, Group = PieceGroup.Structure,
-		Size = new( BankedTurn.Outer, BankedTurn.Outer, BankedTurn.Height ), Hulls = BankedTurn.Hulls()
+		Size = new( BankedTurn.Outer, BankedTurn.Outer, BankedTurn.Height ), Hulls = BankedTurn.Hulls(),
+		CanDragLine = false, HasFlatFaces = false
 	};
 
 	static PieceInfo PadPiece( PieceKind kind, string name, string icon, float length, float width ) => new()
@@ -84,9 +92,10 @@ public sealed class PieceInfo
 		Size = new( length, width, PadThickness ), Hulls = new[] { BoxHull( length, width, PadThickness ) }
 	};
 
-	static PieceInfo PropPiece( PieceKind kind, string name, string icon, float length, float width, float height ) => new()
+	static PieceInfo PropPiece( PieceKind kind, string name, string icon, float length, float width, float height, string modelPath, float modelYaw, float placementYaw ) => new()
 	{
-		Kind = kind, Name = name, Icon = icon, Group = PieceGroup.Extras, IsProp = true,
+		Kind = kind, Name = name, Icon = icon, Group = PieceGroup.Extras, IsProp = true, CanDragLine = false,
+		ModelPath = modelPath, ModelYaw = modelYaw, PlacementYaw = placementYaw,
 		Size = new( length, width, height ), Hulls = new[] { BoxHull( length, width, height ) }
 	};
 

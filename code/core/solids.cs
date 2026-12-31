@@ -3,6 +3,7 @@ namespace Overshoot;
 public static class Solids
 {
 	public const float TouchSkin = .6f;
+	const float ColumnHalfHeight = 20000;
 	const float SamePlaneTolerance = .02f, SameDirectionDot = .99995f;
 	const float MinEdgeLengthSquared = 1e-6f, MinFaceCrossSquared = 1e-4f, MinEdgeCrossSquared = 1e-3f;
 
@@ -27,6 +28,21 @@ public static class Solids
 		}
 		return new BBox( low, high );
 	}
+
+	public static BBox Bounds( IEnumerable<Piece> pieces )
+	{
+		var low = new Vector3( float.MaxValue );
+		var high = new Vector3( float.MinValue );
+		foreach ( var bounds in pieces.Select( Bounds ) )
+		{
+			low = Vector3.Min( low, bounds.Mins );
+			high = Vector3.Max( high, bounds.Maxs );
+		}
+		return new BBox( low, high );
+	}
+
+	public static BBox ColumnThrough( BBox footprint ) =>
+		new( footprint.Mins.WithZ( -ColumnHalfHeight ), footprint.Maxs.WithZ( ColumnHalfHeight ) );
 
 	public static bool Overlap( Vector3[] a, Vector3[] b, float skin = TouchSkin )
 	{

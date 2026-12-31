@@ -5,13 +5,12 @@ public static class StandingRoom
 	const float BodyHeight = 72, BodyHalfWidth = 8, RoomyHalfWidth = 16;
 	const float SlopeAllowance = 21;
 	const float OnTopClearance = 2;
-	const float ColumnHalfHeight = 20000;
 	const int SearchDirections = 8;
 
 	public static readonly BBox Body = UprightBox( BodyHalfWidth, 0, BodyHeight );
 	public static readonly BBox RoomyBody = UprightBox( RoomyHalfWidth, 0, BodyHeight );
 	static readonly BBox BodyAboveSlopes = UprightBox( RoomyHalfWidth - 1, SlopeAllowance, BodyHeight - 1 );
-	static readonly BBox Column = UprightBox( RoomyHalfWidth, -ColumnHalfHeight, ColumnHalfHeight );
+	static readonly BBox Column = Solids.ColumnThrough( RoomyBody );
 
 	static BBox UprightBox( float halfWidth, float bottom, float top ) =>
 		new( new Vector3( -halfWidth, -halfWidth, bottom ), new Vector3( halfWidth, halfWidth, top ) );

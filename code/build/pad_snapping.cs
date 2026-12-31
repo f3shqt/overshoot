@@ -31,7 +31,7 @@ internal static class PadSnapping
 		if ( hand.Kind == PieceKind.BoostStrip && ContinueStrip( course, aim, hand, ignoredIds ) is Spot continued ) return continued;
 		if ( hand.Kind == PieceKind.Rebound ) aim = PreferNearbyWall( course, aim, ignoredIds );
 		if ( aim.PieceId == 0 || course.Find( aim.PieceId ) is not Piece host ) return new( SnapToGround( course.Ground, aim, hand ) );
-		bool hasFlatFace = host.Kind != PieceKind.BankedTurn && aim.Face != null;
+		bool hasFlatFace = host.Info.HasFlatFaces && aim.Face != null;
 		var position = hasFlatFace ? SnapToFace( aim, hand, host ) : aim.Point;
 		return new( new Piece( Placing.RequestId( 0 ), hand.Kind, position, Pose( aim.Normal, hand ), host.Id ) );
 	}
@@ -170,7 +170,7 @@ internal static class PadSnapping
 		float nearestDistance = WallSearchRadius;
 		foreach ( var piece in course.Near( aim.Point, WallSearchRadius ) )
 		{
-			if ( !piece.Info.IsStructure || piece.Kind == PieceKind.BankedTurn || ignoredIds.Ignores( piece ) ) continue;
+			if ( !piece.Info.IsStructure || !piece.Info.HasFlatFaces || ignoredIds.Ignores( piece ) ) continue;
 			foreach ( var face in HullFace.ByHull( piece.Kind )[0] )
 			{
 				if ( AimAtWall( aim, piece, face ) is not Aim wall ) continue;

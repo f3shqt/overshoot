@@ -4,7 +4,6 @@ public static class PieceArt
 {
 	/// <summary>The engine's own unlit glass. It takes its colour from the renderer's tint.</summary>
 	const string Glass = "materials/dev/primary_white_emissive_trans.vmat";
-	const string BoomboxModel = "models/factory/boombox.vmdl";
 
 	static readonly Dictionary<PieceKind, Model> models = new();
 	static readonly Dictionary<(PieceKind Kind, bool WithMarkings), Model> outlines = new();
@@ -24,7 +23,7 @@ public static class PieceArt
 	{
 		if ( IsLoaded( models, kind, out var model ) ) return model;
 		var info = PieceInfo.Of( kind );
-		return models[kind] = info.IsProp ? Model.Load( BoomboxModel ) : BuildModel( info );
+		return models[kind] = info.ModelPath is string path ? Model.Load( path ) : BuildModel( info );
 	}
 
 	static Model BuildModel( PieceInfo info )
@@ -45,9 +44,6 @@ public static class PieceArt
 	static bool IsLoaded<TKey>( Dictionary<TKey, Model> cache, TKey key, out Model model ) =>
 		cache.TryGetValue( key, out model ) && model is { IsError: false };
 
-	/// <summary>The boombox was modelled facing right. Its speakers belong on +X like everything else in the kit.</summary>
-	static Rotation ModelRotation( PieceKind kind ) => kind == PieceKind.Boombox ? Rotation.FromYaw( 90 ) : Rotation.Identity;
-
 	public static GameObject Build( GameObject parent, Piece piece )
 	{
 		var info = piece.Info;
@@ -56,7 +52,7 @@ public static class PieceArt
 		if ( info.IsPad ) root.Tags.Add( "pad" );
 		root.AddComponent<PieceTag>().Piece = piece.Id;
 
-		var body = info.IsProp ? Kit.Child( root, "Body", Vector3.Zero, ModelRotation( piece.Kind ) ) : root;
+		var body = info.IsProp ? Kit.Child( root, "Body", Vector3.Zero, Rotation.FromYaw( info.ModelYaw ) ) : root;
 		var renderer = body.AddComponent<ModelRenderer>();
 		renderer.Model = ModelFor( piece.Kind );
 		if ( info.IsPad ) renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
@@ -92,7 +88,7 @@ public static class PieceArt
 
 	internal static ModelRenderer GlassBody( GameObject root, PieceKind kind )
 	{
-		var renderer = AddShadowlessChild( root, "Glass", ModelRotation( kind ), ModelFor( kind ) );
+		var renderer = AddShadowlessChild( root, "Glass", Rotation.FromYaw( PieceInfo.Of( kind ).ModelYaw ), ModelFor( kind ) );
 		renderer.MaterialOverride = Material.Load( Glass );
 		return renderer;
 	}

@@ -58,18 +58,7 @@ public sealed record PartsPreview( Piece[] Parts, BBox? BoundsInstead, int Count
 	public static PartsPreview Of( IReadOnlyList<Piece> pieces )
 	{
 		if ( pieces.Count <= PresenceState.MaxParts ) return new( pieces.ToArray(), null, pieces.Count );
-		return new( Array.Empty<Piece>(), BoundsOf( pieces ), Math.Min( pieces.Count, Change.MaxPieces ) );
-	}
-
-	static BBox BoundsOf( IReadOnlyList<Piece> pieces )
-	{
-		var whole = Solids.Bounds( pieces[0] );
-		foreach ( var piece in pieces )
-		{
-			var bounds = Solids.Bounds( piece );
-			whole = new BBox( Vector3.Min( whole.Mins, bounds.Mins ), Vector3.Max( whole.Maxs, bounds.Maxs ) );
-		}
-		return whole;
+		return new( Array.Empty<Piece>(), Solids.Bounds( pieces ), Math.Min( pieces.Count, Change.MaxPieces ) );
 	}
 }
 

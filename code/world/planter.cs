@@ -11,7 +11,7 @@ internal sealed class Planter
 	readonly Ground ground;
 	readonly Func<float, float, bool> isReservedForBuilding;
 	readonly BBox[] pieceBounds;
-	readonly Vector3[][] routes;
+	readonly Vector3[][] flatRoutes;
 	readonly List<(float X, float Y, float Radius)> occupied = new();
 	readonly List<SceneryItem> items = new();
 
@@ -22,7 +22,7 @@ internal sealed class Planter
 		this.isReservedForBuilding = isReservedForBuilding;
 		Dice = new Dice( seed );
 		pieceBounds = look.Preset.StarterPieces( ground ).Select( Solids.Bounds ).ToArray();
-		routes = look.Routes( ground ).Select( route => route.FeetPositions ).ToArray();
+		flatRoutes = look.Routes( ground ).Select( route => route.FeetPositions.Select( feet => feet.WithZ( 0 ) ).ToArray() ).ToArray();
 	}
 
 	public Dice Dice { get; }
@@ -83,7 +83,7 @@ internal sealed class Planter
 		&& !occupied.Any( other => Shape.Length( other.X - x, other.Y - y ) < other.Radius + radius )
 		&& !pieceBounds.Any( bounds => IsNearPiece( bounds, x, y, radius ) )
 		&& Shape.Length( x - look.Preset.Spawn.x, y - look.Preset.Spawn.y ) >= SpawnClearance + radius
-		&& !routes.Any( route => IsNearRoute( route, x, y, routeClearance + radius ) );
+		&& !flatRoutes.Any( route => IsNearRoute( route, x, y, routeClearance + radius ) );
 
 	bool IsClearOfRims( float x, float y, float radius )
 	{
@@ -95,18 +95,12 @@ internal sealed class Planter
 		x > bounds.Mins.x - radius - PieceClearance && x < bounds.Maxs.x + radius + PieceClearance
 		&& y > bounds.Mins.y - radius - PieceClearance && y < bounds.Maxs.y + radius + PieceClearance;
 
-	static bool IsNearRoute( Vector3[] route, float x, float y, float distance )
+	static bool IsNearRoute( Vector3[] flatRoute, float x, float y, float distance )
 	{
-		for ( int i = 1; i < route.Length; i++ )
-			if ( DistanceToSegment( route[i - 1], route[i], x, y ) < distance ) return true;
+		var point = new Vector3( x, y, 0 );
+		for ( int i = 1; i < flatRoute.Length; i++ )
+			if ( new Segment( flatRoute[i - 1], flatRoute[i] ).DistanceTo( point ) < distance ) return true;
 		return false;
-	}
-
-	static float DistanceToSegment( Vector3 from, Vector3 to, float x, float y )
-	{
-		float stepX = to.x - from.x, stepY = to.y - from.y;
-		float share = Math.Clamp( ((x - from.x) * stepX + (y - from.y) * stepY) / MathF.Max( 1, stepX * stepX + stepY * stepY ), 0, 1 );
-		return Shape.Length( from.x + stepX * share - x, from.y + stepY * share - y );
 	}
 
 	bool CanGrowOn( string model, float x, float y, float radius )

@@ -9,7 +9,7 @@ public sealed class CourseState
 	public const int MaxPresetKeyLength = 32;
 	public const int IdLimit = 1 << 30;
 	const byte FormatVersion = 1;
-	const int MaxPieces = 1 << 16, MaxGroundOffsets = 1 << 20, MaxHiddenScenery = 1 << 16;
+	const int MaxGroundOffsets = 1 << 20, MaxHiddenScenery = 1 << 16;
 	const int PieceBytes = 2 * sizeof( int ) + sizeof( byte ) + 7 * sizeof( float );
 	const int GroundOffsetBytes = sizeof( int ) + sizeof( short );
 
@@ -67,7 +67,7 @@ public sealed class CourseState
 		Preset = reader.ReadString(),
 		Revision = reader.ReadInt32(),
 		NextId = reader.ReadInt32(),
-		Pieces = ReadList( reader, MaxPieces, PieceBytes, PieceFormat.ReadPiece ),
+		Pieces = ReadList( reader, Course.MaxPieces, PieceBytes, PieceFormat.ReadPiece ),
 		Ground = ReadList( reader, MaxGroundOffsets, GroundOffsetBytes, ReadGroundOffset ),
 		HiddenScenery = ReadList( reader, MaxHiddenScenery, sizeof( int ), source => source.ReadInt32() )
 	};

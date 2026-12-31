@@ -77,11 +77,9 @@ public static class Placing
 		return supported ? aim.PieceId : null;
 	}
 
-	public static float PropYawOffset( PieceKind kind ) => kind == PieceKind.Boombox ? 180 : 0;
-
 	static Spot StandProp( Aim aim, Hand hand )
 	{
-		float yaw = hand.Facing * 90 + PropYawOffset( hand.Kind ) + hand.FineTurns * FineTurnDegrees;
+		float yaw = hand.Facing * 90 + PieceInfo.Of( hand.Kind ).PlacementYaw + hand.FineTurns * FineTurnDegrees;
 		var prop = new Piece( RequestId( 0 ), hand.Kind, aim.Point, Rotation.FromYaw( yaw ).Normal, aim.PieceId );
 		return new( prop, aim.Normal.z < MinPropNormalZ ? "Needs a level spot" : null );
 	}

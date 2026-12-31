@@ -44,9 +44,8 @@ public sealed partial class Builder
 		}
 		if ( dragging && !Input.Down( "Attack1" ) ) FinishDrag();
 
-		bool canDragLine = !info.IsProp && info.Kind != PieceKind.BankedTurn;
 		Hint = dragging && Count > 1 ? $"{Count} parts"
-			: plan?.Problem ?? lessons.Tips( (BuildLessons.Rotate, "R  Rotate"), (BuildLessons.Line, canDragLine ? "Drag for a line" : "") );
+			: plan?.Problem ?? lessons.Tips( (BuildLessons.Rotate, "R  Rotate"), (BuildLessons.Line, info.CanDragLine ? "Drag for a line" : "") );
 	}
 
 	void PreviewAimedSpot( bool onBuildingGrid )

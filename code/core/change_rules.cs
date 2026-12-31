@@ -41,7 +41,7 @@ internal sealed class ChangeRules
 		if ( removedIds.Count != change.Removed.Length || !change.Removed.All( IsUpToDate ) ) return Outdated;
 		if ( course.Pieces.Count - removedIds.Count + change.Added.Length > Course.MaxPieces ) return "This world is full";
 		if ( addedIds.Count != change.Added.Length || !change.Added.All( HasUsableId ) ) return Outdated;
-		if ( removedIds.Count > 0 && course.Pieces.Values.Any( LosesItsMount ) ) return "Something is fixed to that";
+		if ( removedIds.Any( LeavesMountedPartsBehind ) ) return "Something is fixed to that";
 		return null;
 	}
 
@@ -49,7 +49,7 @@ internal sealed class ChangeRules
 
 	bool HasUsableId( Piece added ) => added.Id != 0 && added.Id < course.NextId && !Remains( added.Id );
 
-	bool LosesItsMount( Piece piece ) => piece.IsMounted && !removedIds.Contains( piece.Id ) && removedIds.Contains( piece.Mount ) && !addedIds.Contains( piece.Mount );
+	bool LeavesMountedPartsBehind( int removedId ) => !addedIds.Contains( removedId ) && course.IdsMountedOn( removedId ).Any( id => !removedIds.Contains( id ) );
 
 	bool Remains( int id ) => course.Pieces.ContainsKey( id ) && !removedIds.Contains( id );
 
