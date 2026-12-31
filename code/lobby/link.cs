@@ -15,8 +15,8 @@ public sealed class Link : Component
 	[Rpc.Host] internal void Arrived() => Guests?.Arrived( Rpc.Caller );
 	[Rpc.Host] internal void Request( byte[] change ) => Guests?.ChangeRequested( Rpc.Caller, change );
 
-	[Rpc.Broadcast( NetFlags.HostOnly )] internal void Commit( int revision, byte[] change ) => ClientSession?.CommitReceived( revision, change );
-	[Rpc.Broadcast( NetFlags.HostOnly )] void Chunk( int transfer, int index, int count, byte[] data ) => ClientSession?.ChunkReceived( new( transfer, index, count, data ) );
+	[Rpc.Broadcast( NetFlags.HostOnly )] internal void Commit( int revision, byte[] change ) => ClientSession?.Joined?.CommitReceived( revision, change );
+	[Rpc.Broadcast( NetFlags.HostOnly )] void Chunk( int transfer, int index, int count, byte[] data ) => ClientSession?.Joined?.ChunkReceived( new( transfer, index, count, data ) );
 	[Rpc.Broadcast( NetFlags.HostOnly )] void Tell( string text ) => ClientSession?.Notify( text );
 
 	internal void SendChunk( Connection guest, WorldChunk chunk )

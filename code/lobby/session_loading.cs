@@ -124,7 +124,7 @@ public sealed partial class Session
 		StartHosting();
 	}
 
-	void CreatePlayableWorld( Course course )
+	internal void CreatePlayableWorld( Course course )
 	{
 		Camera.FieldOfView = PlayFieldOfView;
 		CreateScenery( course, showroom: false );
@@ -182,8 +182,7 @@ public sealed partial class Session
 			for ( int slot = 0; slot < Capacity; slot++ )
 				StopMusicFrom( slot );
 		Guests.Clear();
-		changeFeed = null;
-		chunkJoiner = null;
+		Joined = null;
 		// Disconnect ends the transport, but the scene and its networked roots stay.
 		foreach ( var rider in Scene.GetAll<Rider>().ToArray() ) rider.GameObject.DestroyImmediate();
 		foreach ( var link in Scene.GetAll<Link>().ToArray() ) link.GameObject.DestroyImmediate();

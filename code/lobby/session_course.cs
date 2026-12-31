@@ -51,9 +51,16 @@ public sealed partial class Session
 		if ( Online ) Link.Commit( revision, change.Encode() );
 	}
 
-	void ApplyCommitted( Change change )
+	internal void ApplyCommitted( Change change )
 	{
 		Course.Apply( change );
 		Committed?.Invoke( change );
+	}
+
+	internal void CatchUp( Change missed, int revision, int nextId )
+	{
+		if ( !missed.IsEmpty ) Course.Apply( missed );
+		Course.Resume( revision, nextId );
+		if ( !missed.IsEmpty ) Committed?.Invoke( missed );
 	}
 }

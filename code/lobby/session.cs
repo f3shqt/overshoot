@@ -73,7 +73,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 		if ( !AtTitle )
 		{
 			Guests.SendWorlds();
-			FollowHost();
+			Joined?.FollowHost();
 			AutosaveWhenDue();
 		}
 		HandleEscape();

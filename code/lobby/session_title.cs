@@ -24,7 +24,7 @@ public sealed partial class Session
 		Menu?.Opened();
 	}
 
-	void DisconnectAndShowTitle( string message = "" )
+	internal void DisconnectAndShowTitle( string message = "" )
 	{
 		if ( Online || Opening ) Networking.Disconnect();
 		if ( IsValid ) ShowTitle( message );
