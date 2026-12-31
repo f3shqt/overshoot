@@ -1,67 +1,65 @@
 namespace Overshoot;
 
-/// <summary>The one hint line. What a player has learned stays on this computer and never goes into a world.</summary>
 public sealed partial class Session
 {
-	const string HintFile = "overshoot/hints.json";
-	HintMemory lessons;
-	string shown = "";
-	bool stretching;
+	const string HintPath = "overshoot/hints.json";
 
-	/// <summary>What the HUD writes above the hotbar, or empty.</summary>
+	static readonly Dictionary<string, string> InputActionByHintKey = new()
+	{
+		["E"] = "Use",
+		["R"] = "Rotate",
+		["C"] = "Duplicate",
+		["X"] = "Delete",
+		["Z"] = "Undo",
+		["T"] = "Restart",
+		["G"] = "SetStart",
+		["B"] = "BuildTool",
+		["F"] = "Overhead",
+		["Tab"] = "Palette",
+		["Space"] = "Jump",
+		["Shift"] = "Run",
+		["Ctrl"] = "Duck",
+		["Click"] = "Attack1",
+		["Right click"] = "Attack2"
+	};
+
+	HintMemory hintMemory;
+	string previousFullHint = "";
+	bool wasDraggingLine;
+
 	public string Hint { get; private set; } = "";
 
-	void LoadHints()
-	{
-		Dictionary<string, int> saved = null;
-		try { saved = FileSystem.Data.ReadJsonOrDefault<Dictionary<string, int>>( HintFile, null ); }
-		catch ( Exception ) { /* A broken file only means the hints come back. */ }
-		lessons = new( saved );
-	}
+	static bool IsDraggingLine => Builder.Current?.Count > 1;
 
-	void WatchHints()
+	void UpdateHint()
 	{
-		if ( !Control ) { Hint = shown = ""; return; }
+		if ( !Control )
+		{
+			Hint = previousFullHint = "";
+			return;
+		}
 		if ( BuildView.Overhead )
 		{
 			Hint = OverheadEditor.Current?.Hint ?? "";
-			shown = "";
+			previousFullHint = "";
 			return;
 		}
-		// The key went down while last frame's line was still on screen. The part that answers it runs later.
-		if ( lessons.Notice( shown, Did ) )
-		{
-			try
-			{
-				FileSystem.Data.CreateDirectory( "overshoot" );
-				FileSystem.Data.WriteJson( HintFile, new Dictionary<string, int>( lessons.Done ) );
-			}
-			catch ( Exception e ) { Log.Warning( $"Hints not saved: {e.Message}" ); }
-		}
-		stretching = Builder.Current?.Count > 1;
-		shown = Radio.Current?.Hint;
-		if ( string.IsNullOrEmpty( shown ) ) shown = Builder.Current?.Hint ?? "";
-		Hint = lessons.Filter( shown );
+		// A key pressed now answers last frame's hint. The part that reacts to the key runs later.
+		if ( hintMemory.Notice( previousFullHint, WasJustDone ) ) HintFile.Save( HintPath, hintMemory );
+		wasDraggingLine = IsDraggingLine;
+		previousFullHint = FullHint();
+		Hint = hintMemory.Filter( previousFullHint );
 	}
 
-	bool Did( string key ) => key switch
+	static string FullHint()
 	{
-		"E" => Input.Pressed( "Use" ),
-		"R" => Input.Pressed( "Rotate" ),
-		"C" => Input.Pressed( "Duplicate" ),
-		"X" => Input.Pressed( "Delete" ),
-		"Z" => Input.Pressed( "Undo" ),
-		"T" => Input.Pressed( "Restart" ),
-		"G" => Input.Pressed( "SetStart" ),
-		"B" => Input.Pressed( "BuildTool" ),
-		"F" => Input.Pressed( "Overhead" ),
-		"Tab" => Input.Pressed( "Palette" ),
-		"Space" => Input.Pressed( "Jump" ),
-		"Shift" => Input.Pressed( "Run" ),
-		"Ctrl" => Input.Pressed( "Duck" ),
-		"Click" => Input.Pressed( "Attack1" ),
-		"Right click" => Input.Pressed( "Attack2" ),
-		"Drag" => Builder.Current?.Count > 1 && !stretching,
-		_ => false
-	};
+		var radioHint = Radio.Current?.Hint;
+		return string.IsNullOrEmpty( radioHint ) ? Builder.Current?.Hint ?? "" : radioHint;
+	}
+
+	bool WasJustDone( string hintKey )
+	{
+		if ( hintKey == "Drag" ) return IsDraggingLine && !wasDraggingLine;
+		return InputActionByHintKey.TryGetValue( hintKey, out var action ) && Input.Pressed( action );
+	}
 }

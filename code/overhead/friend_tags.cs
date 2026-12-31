@@ -2,59 +2,75 @@ using Sandbox.UI;
 
 namespace Overshoot;
 
-/// <summary>Names beside what friends look at. Its own layer under the HUD, because it is needed on foot and overhead.
-/// Only positions change per frame, and nothing in it takes the mouse.</summary>
 public sealed class FriendTags : PanelComponent
 {
+	const int BelowHud = 5;
+	const float MinVisibleAlpha = .05f;
 	readonly Dictionary<PresenceView, Label> tags = new();
 
-	/// <summary>Made by the overhead editor, once.</summary>
 	internal static void Create( GameObject parent )
 	{
-		var go = Kit.Child( parent, "Friend names", Vector3.Zero, Rotation.Identity );
-		go.AddComponent<ScreenPanel>().ZIndex = 5;
-		go.AddComponent<FriendTags>();
+		var layer = Kit.Child( parent, "Friend names", Vector3.Zero, Rotation.Identity );
+		layer.AddComponent<ScreenPanel>().ZIndex = BelowHud;
+		layer.AddComponent<FriendTags>();
 	}
 
 	protected override void OnUpdate()
 	{
 		if ( !Panel.IsValid() ) return;
+		RemoveTagsOfLeavers();
 		var session = Session.Current;
 		var camera = session.IsValid() && session.Playing ? session.Camera : null;
-		foreach ( var gone in tags.Keys.Where( v => !v.IsValid() ).ToArray() )
-		{
-			tags[gone].Delete( true );
-			tags.Remove( gone );
-		}
 		foreach ( var view in Scene.GetAll<PresenceView>() )
+			if ( view.Source.IsValid() && view.Source.Rider.IsValid() ) UpdateTag( TagOf( view ), view, camera );
+	}
+
+	void RemoveTagsOfLeavers()
+	{
+		foreach ( var leaver in tags.Keys.Where( view => !view.IsValid() ).ToArray() )
 		{
-			if ( !view.Source.IsValid() || !view.Source.Rider.IsValid() ) continue;
-			if ( !tags.TryGetValue( view, out var tag ) )
-			{
-				tags[view] = tag = new Label();
-				tag.Style.Position = PositionMode.Absolute;
-				tag.Style.PointerEvents = PointerEvents.None;
-				tag.Style.FontFamily = "Roboto";
-				tag.Style.FontSize = 16;
-				tag.Style.FontWeight = 700;
-				tag.Style.WhiteSpace = WhiteSpace.NoWrap;
-				tag.Style.PaddingLeft = tag.Style.PaddingRight = 8;
-				tag.Style.PaddingTop = tag.Style.PaddingBottom = 2;
-				tag.Style.BackgroundColor = new Color( .047f, .133f, .149f, .88f );
-				tag.Style.Set( "border-radius: 4px; transform: translate( -50%, -100% );" );
-				Panel.AddChild( tag );
-			}
-			bool behind = true;
-			var at = camera.IsValid() ? camera.PointToScreenNormal( view.NameAt, out behind ) : default;
-			bool show = !behind && view.NameAlpha > .05f;
-			tag.Style.Display = show ? DisplayMode.Flex : DisplayMode.None;
-			if ( !show ) continue;
-			var name = view.Source.Rider.DisplayName;
-			tag.Text = name.Length > 24 ? name[..24] : name;
-			tag.Style.FontColor = view.Source.Colour;
-			tag.Style.Left = Length.Fraction( at.x );
-			tag.Style.Top = Length.Fraction( at.y );
-			tag.Style.Opacity = Math.Clamp( view.NameAlpha, 0, 1 );
+			tags[leaver].Delete( true );
+			tags.Remove( leaver );
 		}
+	}
+
+	Label TagOf( PresenceView view )
+	{
+		if ( !tags.TryGetValue( view, out var tag ) )
+		{
+			tags[view] = tag = CreateTag();
+			Panel.AddChild( tag );
+		}
+		return tag;
+	}
+
+	static Label CreateTag()
+	{
+		var tag = new Label();
+		tag.Style.Position = PositionMode.Absolute;
+		tag.Style.PointerEvents = PointerEvents.None;
+		tag.Style.FontFamily = "Roboto";
+		tag.Style.FontSize = 16;
+		tag.Style.FontWeight = 700;
+		tag.Style.WhiteSpace = WhiteSpace.NoWrap;
+		tag.Style.PaddingLeft = tag.Style.PaddingRight = 8;
+		tag.Style.PaddingTop = tag.Style.PaddingBottom = 2;
+		tag.Style.BackgroundColor = new Color( .047f, .133f, .149f, .88f );
+		tag.Style.Set( "border-radius: 4px; transform: translate( -50%, -100% );" );
+		return tag;
+	}
+
+	static void UpdateTag( Label tag, PresenceView view, CameraComponent camera )
+	{
+		bool behindCamera = true;
+		var screenPosition = camera.IsValid() ? camera.PointToScreenNormal( view.NamePosition, out behindCamera ) : default;
+		bool visible = !behindCamera && view.NameAlpha > MinVisibleAlpha;
+		tag.Style.Display = visible ? DisplayMode.Flex : DisplayMode.None;
+		if ( !visible ) return;
+		tag.Text = view.Source.ShortName;
+		tag.Style.FontColor = view.Source.Colour;
+		tag.Style.Left = Length.Fraction( screenPosition.x );
+		tag.Style.Top = Length.Fraction( screenPosition.y );
+		tag.Style.Opacity = Math.Clamp( view.NameAlpha, 0, 1 );
 	}
 }

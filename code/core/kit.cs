@@ -1,6 +1,5 @@
 namespace Overshoot;
 
-/// <summary>Imported models use inches, Z up and +X forward. Everything made here is local scenery.</summary>
 public static class Kit
 {
 	public static readonly Color32 Frame = new( 53, 69, 77, 255 );
@@ -16,18 +15,18 @@ public static class Kit
 
 	public static GameObject Child( GameObject parent, string name, Vector3 position, Rotation rotation )
 	{
-		var go = new GameObject( true, name ) { NetworkMode = NetworkMode.Never };
-		go.SetParent( parent, false );
-		go.LocalPosition = position;
-		go.LocalRotation = rotation;
-		return go;
+		var child = new GameObject( true, name ) { NetworkMode = NetworkMode.Never };
+		child.SetParent( parent, false );
+		child.LocalPosition = position;
+		child.LocalRotation = rotation;
+		return child;
 	}
 
 	public static GameObject Place( GameObject parent, string model, Vector3 position, Rotation rotation )
 	{
-		var go = Child( parent, model, position, rotation );
-		go.AddComponent<ModelRenderer>().Model = Model.Load( $"models/factory/{model}.vmdl" );
-		return go;
+		var child = Child( parent, model, position, rotation );
+		child.AddComponent<ModelRenderer>().Model = Model.Load( $"models/factory/{model}.vmdl" );
+		return child;
 	}
 
 	public static BoxCollider Contact( GameObject parent, string name, Vector3 position, Vector3 size )
@@ -38,13 +37,13 @@ public static class Kit
 		return box;
 	}
 
-	public static GameObject Glow( GameObject parent, Vector3 where, Color color, float radius )
+	public static GameObject Glow( GameObject parent, Vector3 position, Color color, float radius )
 	{
-		var go = Child( parent, "Work light", where, Rotation.Identity );
-		var lamp = go.AddComponent<PointLight>();
-		lamp.LightColor = color;
-		lamp.Radius = radius;
-		lamp.Shadows = false;
-		return go;
+		var child = Child( parent, "Work light", position, Rotation.Identity );
+		var light = child.AddComponent<PointLight>();
+		light.LightColor = color;
+		light.Radius = radius;
+		light.Shadows = false;
+		return child;
 	}
 }

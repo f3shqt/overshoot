@@ -1,77 +1,93 @@
 namespace Overshoot;
 
-// A small reorder window smooths frame-time variation without building a
-// backlog. No files are created and there is no permanent receiver cache.
 internal sealed class RadioSpeaker
 {
-	const int Lead = 3, Window = 12;
-	readonly Dictionary<int, byte[]> queued = new();
-	readonly short[] buffer = new short[RadioAudio.Samples];
-	RadioOutput speakers;
-	SoundStream stream => speakers?.Stream;
-	SoundHandle output => speakers?.Handle;
+	const int LeadBlocks = 3, WindowBlocks = 12;
+	const int FadeInSamples = 48, FadeOutSamples = 64;
+	const double SilenceBeforeStoppingSeconds = .8;
+
+	readonly Dictionary<int, byte[]> waitingBlocks = new();
+	readonly short[] samples = new short[RadioAudio.Samples];
+	RadioOutput output;
 	int next, newest;
 	bool fadeIn;
-	double arrived;
+	double lastArrival;
 
-	internal void Accept( int sequence, byte[] data )
+	bool Started => next != 0;
+	bool HasRunDry => output == null || output.Stream.QueuedSampleCount == 0;
+	bool HasLead => waitingBlocks.Count >= LeadBlocks || newest - next >= LeadBlocks;
+	bool WantsBlock => next <= newest && output.Stream.QueuedSampleCount < LeadBlocks * RadioAudio.Samples &&
+		output.Stream.MaxWriteSampleCount >= RadioAudio.Samples;
+
+	internal void Accept( int sequence, byte[] block )
 	{
-		if ( !RadioAudio.Valid( data ) || sequence < 1 || sequence > 1000000000 || sequence < next ) return;
-		if ( next == 0 || sequence - next >= Window )
+		if ( !RadioFrameGate.IsWellFormed( sequence, block ) || sequence < next ) return;
+		if ( !Started || sequence - next >= WindowBlocks )
 		{
 			Stop();
 			next = sequence;
 		}
 		newest = Math.Max( sequence, newest );
-		queued[sequence] = data;
-		arrived = RealTime.NowDouble;
+		waitingBlocks[sequence] = block;
+		lastArrival = RealTime.NowDouble;
 	}
 
-	internal void Update( List<Vector3> points, float gain )
+	internal void Update( List<Vector3> speakers, float gain )
 	{
-		if ( next == 0 ) return;
-		if ( RealTime.NowDouble - arrived > .8 ) { Stop(); return; }
-		// Refill the lead after an underrun as well as at first join. A
-		// long frame should not leave the speaker permanently one block late.
-		if ( stream == null || stream.QueuedSampleCount == 0 )
+		if ( !Started ) return;
+		if ( RealTime.NowDouble - lastArrival > SilenceBeforeStoppingSeconds )
 		{
-			if ( queued.Count < Lead && newest - next < Lead ) return;
-			speakers ??= new RadioOutput( RadioAudio.Rate );
+			Stop();
+			return;
+		}
+		if ( HasRunDry )
+		{
+			if ( !HasLead ) return;
+			output ??= new RadioOutput( RadioAudio.Rate );
 			fadeIn = true;
 		}
-		speakers.Match( points.Count );
-		while ( next <= newest && stream.QueuedSampleCount < Lead * RadioAudio.Samples &&
-			stream.MaxWriteSampleCount >= RadioAudio.Samples )
+		output.MatchSpeakerCount( speakers.Count );
+		QueueBlocks();
+		if ( !output.TryPlayAt( speakers, gain, false ) ) Stop();
+	}
+
+	void QueueBlocks()
+	{
+		while ( WantsBlock )
 		{
-			if ( queued.Remove( next, out var bytes ) )
-			{
-				RadioAudio.Decode( bytes, buffer );
-				if ( fadeIn )
-				{
-					// Blend a short boundary when a peer rejoins after a gap.
-					for ( int i = 0; i < 48; ++i ) buffer[i] = (short)(buffer[i] * (i / 48f));
-					fadeIn = false;
-				}
-			}
+			if ( waitingBlocks.Remove( next, out var block ) ) DecodeBlock( block );
 			else
 			{
-				if ( next >= newest || stream.QueuedSampleCount > RadioAudio.Samples ) break;
-				int prior = buffer[^1];
-				Array.Clear( buffer );
-				for ( int i = 0; i < 64; ++i ) buffer[i] = (short)(prior * (63 - i) / 64);
-				fadeIn = true;
+				bool canStillArrive = next >= newest || output.Stream.QueuedSampleCount > RadioAudio.Samples;
+				if ( canStillArrive ) return;
+				FadeOutLastSample();
 			}
-			speakers.Write( buffer.AsSpan() );
+			output.Write( samples.AsSpan() );
 			next++;
 		}
-		if ( !speakers.Place( points, gain, false ) ) Stop();
+	}
+
+	void DecodeBlock( byte[] block )
+	{
+		RadioAudio.Decode( block, samples );
+		if ( !fadeIn ) return;
+		for ( int i = 0; i < FadeInSamples; i++ ) samples[i] = (short)(samples[i] * (i / (float)FadeInSamples));
+		fadeIn = false;
+	}
+
+	void FadeOutLastSample()
+	{
+		int last = samples[^1];
+		Array.Clear( samples );
+		for ( int i = 0; i < FadeOutSamples; i++ ) samples[i] = (short)(last * (FadeOutSamples - 1 - i) / FadeOutSamples);
+		fadeIn = true;
 	}
 
 	internal void Stop()
 	{
-		speakers?.Stop();
-		speakers = null;
-		queued.Clear();
+		output?.Stop();
+		output = null;
+		waitingBlocks.Clear();
 		next = newest = 0;
 		fadeIn = false;
 	}

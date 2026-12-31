@@ -1,75 +1,76 @@
 namespace Overshoot;
 
-/// <summary>The ground brushes. A held button sends a dab a few times a second, and undo takes the whole stroke back.</summary>
 public sealed partial class Builder
 {
-	float radius = 300;
-	Vector3? brushAt;
+	const float WheelRadiusStep = 50, KeyRadiusStep = 100;
+	const float DabAnswerSeconds = .6f;
+
+	float brushRadius = 300;
+	Vector3? brushCentre;
 	bool painting;
 	int stroke;
-	float? flat;
-	TimeUntil nextDab;
-	RealTimeUntil dabWait;
-
-	void Resize( float by ) => radius = Math.Clamp( radius + by, Grading.MinRadius, Grading.MaxRadius );
+	float? flattenHeight;
+	TimeUntil nextDabDue;
+	RealTimeUntil dabAnswerDue;
 
 	void GroundUpdate( GroundTool tool )
 	{
-		if ( Input.Pressed( "Rotate" ) )
-		{
-			Learn( "size" );
-			radius = Input.Down( "Run" ) ? (radius <= Grading.MinRadius ? Grading.MaxRadius : radius - 100) : radius >= Grading.MaxRadius ? Grading.MinRadius : radius + 100;
-		}
-		radius = Math.Clamp( radius, Grading.MinRadius, Grading.MaxRadius );
+		if ( Input.Pressed( "Rotate" ) ) StepBrushRadius();
 		if ( Input.Pressed( "Delete" ) ) RemoveAimed();
-		Hint = Tips( ("size", "R  Brush size") );
+		Hint = lessons.Tips( (BuildLessons.Size, "R  Brush size") );
 
-		if ( !Input.Down( "Attack1" ) || !BuildView.Free ) { painting = false; flat = null; }
-		var eye = Eye;
-		// Builds do not hide the ground from the brush.
-		var aim = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach, _ => false );
-		brushAt = aim.Hit ? aim.Point : null;
-		if ( !aim.Hit ) { ring?.Hide(); return; }
-		ShowRing( aim.Point, tool, aim.Distance );
-		if ( Click )
+		if ( !Input.Down( "Attack1" ) || !BuildView.AcceptsClicks ) StopPainting();
+		var aim = CastFromEye( SeeThroughPieces );
+		brushCentre = aim.Hit ? aim.Point : null;
+		if ( !aim.Hit )
 		{
-			painting = true;
-			stroke++;
-			flat = MathF.Round( aim.Point.z / Ground.Step ) * Ground.Step;
-			nextDab = 0;
+			previews.HideOutline();
+			return;
 		}
+		previews.ShowBrush( course.Ground, tool, aim.Point, brushRadius, aim.Distance );
+		if ( Clicked ) StartPainting( aim.Point.z );
 		// Each dab builds on the one before, so wait for the host to accept it. Give up waiting after a refusal.
-		if ( !painting || !nextDab || !dabWait ) return;
-		nextDab = Grading.Beat;
-		var bodies = session.Bodies().ToArray();
-		var change = new Change
-		{
-			Terrain = Grading.Brush( course, tool, aim.Point, radius, flat ?? aim.Point.z, bodies ),
-			Shown = tool == GroundTool.Restore ? Grading.Rocks( course, aim.Point, radius, bodies ) : Array.Empty<int>()
-		};
-		if ( change.Empty ) return;
-		dabWait = .6f;
-		if ( !Send( change ) ) painting = false;
+		if ( painting && nextDabDue && dabAnswerDue ) Dab( tool, aim.Point );
 	}
 
-	void ShowRing( Vector3 at, GroundTool tool, float distance )
+	static bool SeeThroughPieces( Piece piece ) => false;
+
+	void ResizeBrush( float change ) => brushRadius = Math.Clamp( brushRadius + change, Grading.MinRadius, Grading.MaxRadius );
+
+	void StepBrushRadius()
 	{
-		if ( ring?.IsValid != true ) ring = new( Previews, "Brush" );
-		ring.Begin();
-		const int Sides = 72;
-		var g = course.Ground;
-		Vector3 P( int i, float r )
+		lessons.Practise( BuildLessons.Size );
+		bool shrinking = Input.Down( "Run" );
+		if ( shrinking && brushRadius <= Grading.MinRadius ) brushRadius = Grading.MaxRadius;
+		else if ( !shrinking && brushRadius >= Grading.MaxRadius ) brushRadius = Grading.MinRadius;
+		else ResizeBrush( shrinking ? -KeyRadiusStep : KeyRadiusStep );
+	}
+
+	void StartPainting( float height )
+	{
+		painting = true;
+		stroke++;
+		flattenHeight = MathF.Round( height / Ground.Step ) * Ground.Step;
+		nextDabDue = 0;
+	}
+
+	void StopPainting()
+	{
+		painting = false;
+		flattenHeight = null;
+	}
+
+	void Dab( GroundTool tool, Vector3 centre )
+	{
+		nextDabDue = Grading.SecondsBetweenDabs;
+		var bodies = RiderBodies;
+		var change = new Change
 		{
-			float a = i * MathF.Tau / Sides;
-			var p = at + new Vector3( MathF.Cos( a ) * r, MathF.Sin( a ) * r, 0 );
-			return p.WithZ( g.HeightAt( p ) + 2 );
-		}
-		for ( int i = 0; i < Sides; i++ )
-		{
-			ring.Line( P( i, radius ), P( i + 1, radius ), Width( 1.6f, distance ) );
-			// Half strength is halfway in.
-			if ( i % 3 == 0 ) ring.Line( P( i, radius / 2 ), P( i + 1, radius / 2 ), Width( .8f, distance ) );
-		}
-		ring.End( tool == GroundTool.Restore ? new Color( 1, .74f, .28f, .85f ) : new Color( .55f, 1, .84f, .85f ) );
+			Terrain = Grading.Dab( course, tool, centre, brushRadius, flattenHeight ?? centre.z, bodies ),
+			ShownScenery = tool == GroundTool.Restore ? Grading.RestorableRocks( course, centre, brushRadius, bodies ) : Array.Empty<int>()
+		};
+		if ( change.IsEmpty ) return;
+		dabAnswerDue = DabAnswerSeconds;
+		if ( !TrySubmit( change ) ) painting = false;
 	}
 }

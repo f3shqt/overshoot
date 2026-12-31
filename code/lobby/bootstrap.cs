@@ -1,43 +1,64 @@
 namespace Overshoot;
 
-/// <summary>The only object in the startup scene. Each machine builds the rest locally.</summary>
 public sealed class Bootstrap : Component
 {
 	protected override void OnStart()
 	{
 		var root = new GameObject( true, "Overshoot" ) { NetworkMode = NetworkMode.Never };
-		var lens = Kit.Child( root, "Camera", Vector3.Zero, Rotation.Identity );
-		var camera = lens.AddComponent<CameraComponent>();
+		var camera = CreateCamera( root );
+		var session = root.AddComponent<Session>();
+		session.Camera = camera;
+		root.AddComponent<Builder>();
+		root.AddComponent<OverheadEditor>();
+		root.AddComponent<Radio>();
+		CreateScreen( root, "HUD", 10 ).AddComponent<Hud>();
+		session.Menu = CreateScreen( root, "Menu", 100 ).AddComponent<Menu>();
+	}
+
+	static CameraComponent CreateCamera( GameObject root )
+	{
+		var cameraObject = Kit.Child( root, "Camera", Vector3.Zero, Rotation.Identity );
+		var camera = cameraObject.AddComponent<CameraComponent>();
 		camera.IsMainCamera = true;
 		camera.ZNear = 2;
 		camera.ZFar = 40000;
-		camera.FieldOfView = 80;
+		camera.FieldOfView = Session.PlayFieldOfView;
 		camera.BackgroundColor = new Color( .71f, .82f, .84f );
-		// WorldView may retune the haze for its own world.
-		var haze = lens.AddComponent<Fog>();
+		AddHaze( cameraObject );
+		AddAmbientOcclusion( cameraObject );
+		AddBloom( cameraObject );
+		return camera;
+	}
+
+	static void AddHaze( GameObject cameraObject )
+	{
+		var haze = cameraObject.AddComponent<Fog>();
 		haze.Mode = Sandbox.Rendering.FogMode.Distance;
 		haze.DistanceRange = new Vector2( 1500, 18000 );
 		haze.ColorSource = FogColorSource.Constant;
 		haze.Color = new Color( .41f, .61f, .73f );
 		haze.MaximumOpacity = .29f;
 		haze.FalloffExponent = 1.2f;
-		var shade = lens.AddComponent<AmbientOcclusion>();
-		shade.Radius = 48;
-		shade.Intensity = .9f;
-		var bloom = lens.AddComponent<Bloom>();
+	}
+
+	static void AddAmbientOcclusion( GameObject cameraObject )
+	{
+		var occlusion = cameraObject.AddComponent<AmbientOcclusion>();
+		occlusion.Radius = 48;
+		occlusion.Intensity = .9f;
+	}
+
+	static void AddBloom( GameObject cameraObject )
+	{
+		var bloom = cameraObject.AddComponent<Bloom>();
 		bloom.Strength = .18f;
 		bloom.Threshold = .9f;
+	}
 
-		var session = root.AddComponent<Session>();
-		session.Camera = camera;
-		root.AddComponent<Builder>();
-		root.AddComponent<OverheadEditor>();
-		root.AddComponent<Radio>();
-		var hud = Kit.Child( root, "HUD", Vector3.Zero, Rotation.Identity );
-		hud.AddComponent<ScreenPanel>().ZIndex = 10;
-		hud.AddComponent<Hud>();
-		var menu = Kit.Child( root, "Menu", Vector3.Zero, Rotation.Identity );
-		menu.AddComponent<ScreenPanel>().ZIndex = 100;
-		session.Menu = menu.AddComponent<Menu>();
+	static GameObject CreateScreen( GameObject root, string name, int zIndex )
+	{
+		var screen = Kit.Child( root, name, Vector3.Zero, Rotation.Identity );
+		screen.AddComponent<ScreenPanel>().ZIndex = zIndex;
+		return screen;
 	}
 }

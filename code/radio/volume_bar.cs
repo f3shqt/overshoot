@@ -2,7 +2,6 @@ using Sandbox.UI;
 
 namespace Overshoot;
 
-/// <summary>Click or drag anywhere along it.</summary>
 public sealed class VolumeBar : Panel
 {
 	readonly Panel fill;
@@ -13,23 +12,24 @@ public sealed class VolumeBar : Panel
 		fill = AddChild<Panel>( "fill" );
 	}
 
-	void Follow()
+	void SetVolumeToMouse()
 	{
 		float width = Box.Rect.Width;
-		if ( width > 1 ) Radio.Current?.SetVolume( (int)MathF.Round( MousePosition.x / width * 100 ) );
+		bool isLaidOut = width > 1;
+		if ( isLaidOut ) Radio.Current?.SetVolume( (int)MathF.Round( MousePosition.x / width * 100 ) );
 	}
 
 	protected override void OnMouseDown( MousePanelEvent e )
 	{
 		base.OnMouseDown( e );
-		Follow();
+		SetVolumeToMouse();
 		e.StopPropagation();
 	}
 
 	protected override void OnMouseMove( MousePanelEvent e )
 	{
 		base.OnMouseMove( e );
-		if ( HasActive ) Follow();
+		if ( HasActive ) SetVolumeToMouse();
 	}
 
 	public override void Tick()

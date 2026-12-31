@@ -5,35 +5,38 @@
 @inherits Panel
 
 <root>
-	<label class="speed">@Speed</label>
-	@if ( Peak > 0 )
+	<label class="speed">@shownSpeed</label>
+	@if ( PeakIsWorthShowing )
 	{
-		<label class="peak">@($"Peak {Peak}")</label>
+		<label class="peak">@($"Peak {shownPeak}")</label>
 	}
 </root>
 
 @code
 {
 	// Its own panel, so that a changing number never rebuilds the hotbar, the palette or a list under the mouse.
-	int Speed, Peak;
-	RealTimeUntil next;
+	const float SecondsBetweenReadings = .05f;
 
-	void Read()
+	int shownSpeed, shownPeak;
+	RealTimeUntil nextReading;
+
+	bool PeakIsWorthShowing => shownPeak > shownSpeed;
+
+	void ReadSpeed()
 	{
-		if ( !next ) return;
-		// Twenty readings a second are easier to read than one per frame.
-		next = .05f;
+		if ( !nextReading ) return;
+		nextReading = SecondsBetweenReadings;
 		var rider = Session.Current?.Local;
 		if ( !rider.IsValid() ) return;
-		Speed = (int)MathF.Round( rider.Move?.Speed ?? 0 );
-		Peak = (int)MathF.Round( rider.Move?.Peak ?? 0 );
-		// A peak you are at right now is the same number twice.
-		if ( Peak <= Speed ) Peak = 0;
+		shownSpeed = RoundToInt( rider.Movement?.Speed ?? 0 );
+		shownPeak = RoundToInt( rider.Movement?.Peak ?? 0 );
 	}
+
+	static int RoundToInt( float value ) => (int)MathF.Round( value );
 
 	protected override int BuildHash()
 	{
-		Read();
-		return HashCode.Combine( Speed, Peak );
+		ReadSpeed();
+		return HashCode.Combine( shownSpeed, PeakIsWorthShowing ? shownPeak : 0 );
 	}
 }

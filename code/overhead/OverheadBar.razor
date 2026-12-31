@@ -5,8 +5,6 @@
 @namespace Overshoot
 @inherits Panel
 
-@* What are we building? The parts are the answer, so they are the bar. Friends only appear when there are some. *@
-
 <root>
 	@if ( Friends.Length > 0 )
 	{
@@ -15,7 +13,7 @@
 			{
 				var who = friend;
 				<div class="friend" @key="who" onclick=@( () => Editor?.Visit( who ) )>
-					<label class="name" style="color: @Tint( who )">@Short( who.Rider.DisplayName )</label>
+					<label class="name" style="color: @who.Colour.Hex">@who.ShortName</label>
 					@if ( who.Doing.Length > 0 )
 					{
 						<label>@who.Doing</label>
@@ -24,33 +22,32 @@
 			}
 		</div>
 	}
-	@if ( B.IsValid() )
+	@if ( Builder.IsValid() )
 	{
 		<div class="bar">
 			<div class="tabs" @ref="tabs">
-				@foreach ( var (name, picture) in Tabs )
+				@foreach ( var (name, icon) in Tabs )
 				{
 					var tab = name;
-					<div class="tab @(open == tab ? "open" : "")" @key="tab" onclick=@( () => Open( tab ) )>
-						<img src="@($"/ui/kit/{picture}.png")" />
+					<div class="tab @(openTab == tab ? "open" : "")" @key="tab" onclick=@( () => OpenTab( tab ) )>
+						<img src="@($"/ui/kit/{icon}.png")" />
 						<label>@tab</label>
 					</div>
 				}
-				@if ( hover != null )
+				@if ( hoveredItem != null )
 				{
-					<label class="called">@BuildItem.Find( hover )?.Name</label>
+					<label class="called">@BuildItem.Find( hoveredItem )?.Name</label>
 				}
 			</div>
 			<div class="tray" @ref="tray">
 				<div class="parts">
-					@foreach ( var item in BuildItem.All.Where( i => i.Group == open ) )
+					@foreach ( var item in BuildItem.All.Where( i => i.Group == openTab ) )
 					{
 						var key = item.Key;
-						int slot = Slot( key );
-						<div class="part @(B.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )
-							onmouseover=@( () => hover = key ) onmouseout=@( () => Unhover( key ) )>
+						<div class="part @(Builder.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => TakeOrPutAway( key ) )
+							onmouseover=@( () => hoveredItem = key ) onmouseout=@( () => EndHover( key ) )>
 							<img src="@item.Image" />
-							@if ( slot >= 0 )
+							@if ( HotbarSlotOf( key ) is int slot )
 							{
 								<label class="number">@(slot + 1)</label>
 							}
@@ -58,14 +55,14 @@
 					}
 				</div>
 				<div class="tools">
-					<div class="tool @(B.EditTool ? "held" : "")" onclick=@( () => Pick( "edit" ) )>
+					<div class="tool @(Builder.EditTool ? "held" : "")" onclick=@( () => TakeOrPutAway( "edit" ) )>
 						<img src="/ui/kit/build.png" />
 						<label>Select</label>
 					</div>
 					@foreach ( var item in BuildItem.All.Where( i => i.Tool != null ) )
 					{
 						var key = item.Key;
-						<div class="tool @(B.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )>
+						<div class="tool @(Builder.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => TakeOrPutAway( key ) )>
 							<img src="@item.Image" />
 							<label>@item.Name</label>
 						</div>
@@ -73,7 +70,7 @@
 				</div>
 				<div class="leave">
 					<div class="go back" onclick=@( () => Editor?.Leave() )><label>Back to my rider</label><label>F</label></div>
-					<div class="go drop @(Editor?.Dropping == true ? "on" : "")" onclick=@( () => Drop() )><label>Drop in here</label><label class="key">Space</label></div>
+					<div class="go drop @(Editor?.Dropping == true ? "on" : "")" onclick=@( () => ToggleDropping() )><label>Drop in here</label><label class="key">Space</label></div>
 				</div>
 			</div>
 		</div>
@@ -82,87 +79,86 @@
 
 @code
 {
-	static readonly (string Name, string Picture)[] Tabs = { ("Structure", "long_ramp"), ("Movement", "boost_strip"), ("Extras", "boombox") };
-	/// <summary>Stays as it was the next time the bar opens.</summary>
-	static string open = "Structure";
+	static readonly (string Name, string Icon)[] Tabs = { ("Structure", "long_ramp"), ("Movement", "boost_strip"), ("Extras", "boombox") };
+	static string openTab = "Structure";
 
 	Panel tabs, tray, friends;
-	string hover, followed;
+	string hoveredItem, followedItem;
 
-	Builder B => Builder.Current;
+	Builder Builder => Builder.Current;
 	OverheadEditor Editor => OverheadEditor.Current;
 	RiderPresence[] Friends => Session.Current.IsValid() && Session.Current.Online
 		? Session.Current.Scene.GetAll<RiderPresence>().Where( p => p.IsProxy && p.Rider.IsValid() ).OrderBy( p => p.Rider.Slot ).ToArray()
 		: Array.Empty<RiderPresence>();
 
-	static string Tint( RiderPresence who ) => who.Colour.Hex;
-	static string Short( string name ) => name.Length > 24 ? name[..24] : name;
-
-	/// <summary>The number key that also takes this part, or -1.</summary>
-	int Slot( string key )
+	int? HotbarSlotOf( string key )
 	{
-		for ( int i = 0; i < B.Hotbar.Count; i++ )
-			if ( B.Hotbar[i] == key ) return i;
-		return -1;
+		for ( int i = 0; i < Builder.Hotbar.Count; i++ )
+			if ( Builder.Hotbar[i] == key ) return i;
+		return null;
 	}
 
-	void Pick( string key )
+	void TakeOrPutAway( string key )
 	{
 		if ( Editor?.Dropping == true ) Editor.Exit();
-		if ( B.HeldItem == key ) B.PutAway();
-		else B.Take( key );
+		if ( Builder.HeldItem == key ) Builder.PutAway();
+		else Builder.Take( key );
 	}
 
-	void Open( string tab )
+	void OpenTab( string tab )
 	{
-		open = tab;
-		hover = null;
+		openTab = tab;
+		hoveredItem = null;
 	}
 
-	void Drop()
+	void ToggleDropping()
 	{
 		if ( Editor?.Dropping == true ) Editor.Exit();
 		else Editor?.StartDropping();
 	}
 
-	void Unhover( string key )
+	void EndHover( string key )
 	{
-		if ( hover == key ) hover = null;
+		if ( hoveredItem == key ) hoveredItem = null;
 	}
 
 	public override void Tick()
 	{
 		base.Tick();
-		OverheadEditor.OverPanel = Over( tray ) || Any( tabs ) || Any( friends );
-		// A number key can take a part from a group that is not open.
-		var held = B.IsValid() ? B.HeldItem : "";
-		if ( held == followed ) return;
-		followed = held;
-		if ( BuildItem.Find( held ) is { Kind: not null } item ) open = item.Group;
+		OverheadEditor.MouseOverInterface = IsMouseOver( tray ) || IsMouseOverChildOf( tabs ) || IsMouseOverChildOf( friends );
+		OpenTabOfNewlyHeldItem();
 	}
 
-	static bool Over( Panel panel ) => panel.IsValid() && panel.IsVisible && panel.Box.Rect.IsInside( Mouse.Position );
+	void OpenTabOfNewlyHeldItem()
+	{
+		var held = Builder.IsValid() ? Builder.HeldItem : "";
+		if ( held == followedItem ) return;
+		followedItem = held;
+		if ( BuildItem.Find( held ) is { Kind: not null } item ) openTab = item.Group;
+	}
 
-	/// <summary>The gaps beside a row's own buttons still belong to the world.</summary>
-	static bool Any( Panel row ) => row.IsValid() && row.Children.Any( Over );
+	static bool IsMouseOver( Panel panel ) => panel.IsValid() && panel.IsVisible && panel.Box.Rect.IsInside( Mouse.Position );
+
+	// Clicks in the gaps between a row's buttons still belong to the world.
+	static bool IsMouseOverChildOf( Panel row ) => row.IsValid() && row.Children.Any( IsMouseOver );
 
 	public override void OnDeleted()
 	{
 		base.OnDeleted();
-		OverheadEditor.OverPanel = false;
+		OverheadEditor.MouseOverInterface = false;
 	}
 
 	protected override int BuildHash()
 	{
-		if ( !B.IsValid() ) return 0;
+		if ( !Builder.IsValid() ) return 0;
 		var hash = new HashCode();
-		foreach ( var key in B.Hotbar ) hash.Add( key );
+		foreach ( var key in Builder.Hotbar ) hash.Add( key );
 		foreach ( var who in Friends )
 		{
 			hash.Add( who );
 			hash.Add( who.Rider.DisplayName );
 			hash.Add( who.Doing );
 		}
-		return HashCode.Combine( hash.ToHashCode(), B.HeldItem, open, hover, Editor?.Dropping );
+		return HashCode.Combine( hash.ToHashCode(), Builder.HeldItem, openTab, hoveredItem, Editor?.Dropping );
 	}
 }

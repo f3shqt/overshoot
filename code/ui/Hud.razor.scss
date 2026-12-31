@@ -23,7 +23,6 @@ Hud {
 		background-color: $text;
 		border: 1px solid $bg;
 	}
-	// Everything that stands over the world uses the hotbar's own backing, so it reads against sky and sand.
 	.notice, .hint {
 		position: absolute;
 		left: 50%;

@@ -4,18 +4,19 @@
 @using Sandbox
 @using Sandbox.UI
 @inherits Panel
-@* What is playing, and what do I want to hear instead? *@
 
 <root class="@(Open ? "open" : "")">
 	@if ( Open )
 	{
 		var radio = Radio.Current;
 		var now = radio.Playing;
-		bool going = now is { Paused: false };
+		bool isPlaying = now is { Paused: false };
 		var rows = radio.Rows;
-		var others = radio.Sharers;
-		bool empty = now == null && rows.Count == 0 && others.Length == 0;
-		bool several = now?.Multiple ?? rows.Count > 1;
+		var sharers = radio.Sharers;
+		bool nothingToPlay = now == null && rows.Count == 0;
+		bool empty = nothingToPlay && sharers.Length == 0;
+		bool hasSeveralTracks = now?.Multiple ?? rows.Count > 1;
+		bool canChangeLink = radio.CanUnlink || radio.CanLink;
 		<div class="sheet @(empty ? "empty" : "")">
 			<div class="head">
 				<label class="title">Boombox</label>
@@ -24,20 +25,20 @@
 
 			@if ( empty )
 			{
-				<label class="first">Put music files in the folder, then refresh</label>
+				<label class="first">@HowToAddMusic</label>
 			}
 			else
 			{
 				<div class="now">
 					<div class="line">
 						<label class="track-name @(now == null ? "quiet" : "")">@(now?.Title ?? "Nothing playing")</label>
-						<label class="from">@radio.From</label>
+						<label class="from">@radio.PickedBy</label>
 					</div>
 					<div class="controls">
-						<div class="push play @(now == null && rows.Count == 0 ? "disabled" : "")" onclick=@( () => radio.PlayPause() )>
-							<i>@(going ? "pause" : "play_arrow")</i><label>@(going ? "Pause" : "Play")</label>
+						<div class="push play @(nothingToPlay ? "disabled" : "")" onclick=@( () => radio.PlayPause() )>
+							<i>@(isPlaying ? "pause" : "play_arrow")</i><label>@(isPlaying ? "Pause" : "Play")</label>
 						</div>
-						@if ( several )
+						@if ( hasSeveralTracks )
 						{
 							<div class="push @(now == null ? "disabled" : "")" onclick=@( () => radio.Skip() )><i>skip_next</i><label>Skip</label></div>
 							<div class="push @(radio.Shuffle ? "on" : "")" onclick=@( () => radio.ToggleShuffle() )><i>shuffle</i><label>Shuffle</label></div>
@@ -51,25 +52,25 @@
 					<VolumeBar class="bar" />
 				</div>
 
-				@if ( others.Length > 0 )
+				@if ( sharers.Length > 0 )
 				{
 					<div class="filters">
-						<div class="push tab @(radio.Filter < 0 ? "on" : "")" onclick=@( () => radio.ShowOnly( -1 ) )><label>Everyone</label></div>
-						<div class="push tab @(radio.Filter == radio.Slot ? "on" : "")" onclick=@( () => radio.ShowOnly( radio.Slot ) )><label>You</label></div>
-						@foreach ( var friend in others )
+						<div class="push tab @(radio.ShownSlot == null ? "on" : "")" onclick=@( () => radio.ShowEveryone() )><label>Everyone</label></div>
+						<div class="push tab @(radio.ShownSlot == radio.Slot ? "on" : "")" onclick=@( () => radio.ShowOnly( radio.Slot ) )><label>You</label></div>
+						@foreach ( var friend in sharers )
 						{
-							<div class="push tab friend @(radio.Filter == friend.Slot ? "on" : "")" @key="friend.Slot" onclick=@( () => radio.ShowOnly( friend.Slot ) )><label>@friend.Name</label></div>
+							<div class="push tab friend @(radio.ShownSlot == friend.Slot ? "on" : "")" @key="friend.Slot" onclick=@( () => radio.ShowOnly( friend.Slot ) )><label>@friend.Name</label></div>
 						}
 						<label class="count">@(rows.Count == 1 ? "1 track" : $"{rows.Count} tracks")</label>
 					</div>
 				}
 
-				@if ( rows.Count == 0 ) { <label class="none">Put music files in the folder, then refresh</label> }
+				@if ( rows.Count == 0 ) { <label class="none">@HowToAddMusic</label> }
 				<VirtualList class="tracks" Items=@rows ItemHeight=@(40f)>
 					<Item Context="item">
 						@if ( item is RadioRow row )
 						{
-							<div class="track @(row.Current ? "current" : "")" onclick=@( () => Radio.Current?.Select( row ) )>
+							<div class="track @(row.IsCurrent ? "current" : "")" onclick=@( () => Radio.Current?.Select( row ) )>
 								<label class="track-name">@row.Track.Title</label>
 								<label class="owner">@row.Owner</label>
 							</div>
@@ -78,7 +79,7 @@
 				</VirtualList>
 			}
 
-			@* Under the list, so nothing above moves away from the mouse when it appears. *@
+			@* Below the list, so nothing above moves away from the mouse when it appears. *@
 			@if ( radio.Status.Length > 0 ) { <label class="status">@radio.Status</label> }
 
 			<div class="foot">
@@ -86,11 +87,11 @@
 				{
 					<div class="push @(radio.Sharing ? "on" : "")" onclick=@( () => radio.ToggleShare() )><label>@(radio.Sharing ? "Library shared" : "Share my library")</label></div>
 				}
-				@if ( radio.CanUnlink || radio.CanLink )
+				@if ( canChangeLink )
 				{
-					<div class="push" onclick=@( () => radio.LinkSpeakers() )><label>@(radio.CanUnlink ? "Unlink" : "Link")</label></div>
+					<div class="push" onclick=@( () => radio.LinkOrUnlink() )><label>@(radio.CanUnlink ? "Unlink" : "Link")</label></div>
 				}
-				@if ( radio.CanShare || radio.CanUnlink || radio.CanLink )
+				@if ( radio.CanShare || canChangeLink )
 				{
 					<div class="space"></div>
 				}
@@ -103,6 +104,8 @@
 
 @code
 {
+	const string HowToAddMusic = "Put music files in the folder, then refresh";
+
 	static bool Open => Radio.Current.IsValid() && Radio.Current.PanelOpen;
 
 	protected override int BuildHash() => HashCode.Combine( Open, Radio.Current?.Revision ?? 0 );

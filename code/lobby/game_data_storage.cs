@@ -1,19 +1,20 @@
 namespace Overshoot;
 
-/// <summary>This game's own data folder.</summary>
-public sealed class GameShelf : IShelf
+public sealed class GameDataStorage : ISaveStorage
 {
-	public byte[] Read( string path, int limit )
+	static readonly byte[] CountsAsDamaged = Array.Empty<byte>();
+
+	public byte[] ReadOrNull( string path, int maxBytes )
 	{
 		var data = FileSystem.Data;
 		if ( !data.FileExists( path ) ) return null;
-		// An impossible size counts as damage. An empty array does the same.
-		return data.FileSize( path ) > limit ? Array.Empty<byte>() : data.ReadAllBytes( path ).ToArray();
+		return data.FileSize( path ) > maxBytes ? CountsAsDamaged : data.ReadAllBytes( path ).ToArray();
 	}
 
 	public void Write( string path, byte[] bytes )
 	{
-		FileSystem.Data.CreateDirectory( path[..path.LastIndexOf( '/' )] );
+		var folder = path[..path.LastIndexOf( '/' )];
+		FileSystem.Data.CreateDirectory( folder );
 		FileSystem.Data.WriteAllBytes( path, bytes );
 	}
 

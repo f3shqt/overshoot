@@ -56,7 +56,7 @@ Menu {
 		flex-shrink: 1;
 		min-width: 0;
 		gap: 4px;
-		label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		label { @include truncated; }
 	}
 
 	.row, .button {
@@ -130,7 +130,7 @@ Menu {
 		.button { height: 40px; padding: 0 15px; font-size: 16px; flex-shrink: 0; }
 		.note { flex-shrink: 0; white-space: nowrap; }
 		// A long world name gives way, never the way out.
-		.danger { flex-shrink: 1; min-width: 0; label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+		.danger { flex-shrink: 1; min-width: 0; label { @include truncated; } }
 		.plain { border-color: rgba(0, 0, 0, 0); padding: 0 11px; &:hover { border-color: $accent; } }
 	}
 	.entry {

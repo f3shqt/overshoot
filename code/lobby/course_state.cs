@@ -2,145 +2,97 @@ using System.IO;
 
 namespace Overshoot;
 
-/// <summary>A whole course as plain data: what a save holds and what a late joiner is sent.</summary>
+public readonly record struct GroundOffset( int Vertex, short Steps );
+
 public sealed class CourseState
 {
-	const byte Format = 1;
-	const int MaxId = 1 << 30, MaxGround = 1 << 20, MaxHidden = 1 << 16;
+	public const int MaxPresetKeyLength = 32;
+	public const int IdLimit = 1 << 30;
+	const byte FormatVersion = 1;
+	const int MaxPieces = 1 << 16, MaxGroundOffsets = 1 << 20, MaxHiddenScenery = 1 << 16;
+	const int PieceBytes = 2 * sizeof( int ) + sizeof( byte ) + 7 * sizeof( float );
+	const int GroundOffsetBytes = sizeof( int ) + sizeof( short );
+
 	public string Preset { get; init; } = "";
 	public int Revision { get; init; }
 	public int NextId { get; init; } = 1;
 	public Piece[] Pieces { get; init; } = Array.Empty<Piece>();
-	/// <summary>Vertex and steps away from the preset.</summary>
-	public (int Vertex, short Steps)[] Ground { get; init; } = Array.Empty<(int, short)>();
-	public int[] Hidden { get; init; } = Array.Empty<int>();
+	public GroundOffset[] Ground { get; init; } = Array.Empty<GroundOffset>();
+	public int[] HiddenScenery { get; init; } = Array.Empty<int>();
+
+	bool IsPlausible => Revision >= 0 && NextId is >= 1 and <= IdLimit && Preset.Length <= MaxPresetKeyLength;
 
 	public static CourseState Capture( Course course ) => new()
 	{
 		Preset = course.Preset.Key,
 		Revision = course.Revision,
 		NextId = course.NextId,
-		Pieces = course.Pieces.Values.OrderBy( p => p.Id ).ToArray(),
-		Ground = course.Ground.Edits.OrderBy( e => e.Key ).Select( e => (e.Key, e.Value) ).ToArray(),
-		Hidden = course.HiddenScenery.Order().ToArray()
+		Pieces = course.Pieces.Values.OrderBy( piece => piece.Id ).ToArray(),
+		Ground = course.Ground.Edits.OrderBy( edit => edit.Key ).Select( edit => new GroundOffset( edit.Key, edit.Value ) ).ToArray(),
+		HiddenScenery = course.HiddenScenery.Order().ToArray()
 	};
 
-	byte[] Raw()
+	public byte[] Encode()
 	{
 		using var stream = new MemoryStream();
-		using var w = new BinaryWriter( stream );
-		w.Write( Format );
-		w.Write( Preset );
-		w.Write( Revision );
-		w.Write( NextId );
-		w.Write( Pieces.Length );
-		foreach ( var p in Pieces )
-		{
-			w.Write( p.Id );
-			w.Write( (byte)p.Kind );
-			w.Write( p.Mount );
-			w.Write( p.Position.x ); w.Write( p.Position.y ); w.Write( p.Position.z );
-			w.Write( p.Rotation.x ); w.Write( p.Rotation.y ); w.Write( p.Rotation.z ); w.Write( p.Rotation.w );
-		}
-		w.Write( Ground.Length );
-		foreach ( var (vertex, steps) in Ground ) { w.Write( vertex ); w.Write( steps ); }
-		w.Write( Hidden.Length );
-		foreach ( int i in Hidden ) w.Write( i );
-		w.Flush();
-		return stream.ToArray();
+		using var writer = new BinaryWriter( stream );
+		writer.Write( FormatVersion );
+		writer.Write( Preset );
+		writer.Write( Revision );
+		writer.Write( NextId );
+		WriteList( writer, Pieces, PieceFormat.WritePiece );
+		WriteList( writer, Ground, WriteGroundOffset );
+		WriteList( writer, HiddenScenery, ( target, index ) => target.Write( index ) );
+		writer.Flush();
+		return Blob.Pack( stream.ToArray() );
 	}
 
-	public byte[] Encode() => Blob.Pack( Raw() );
-
-	/// <summary>Null for a damaged payload. Values are only checked against the world in <see cref="Build"/>.</summary>
-	public static CourseState Decode( byte[] packed )
+	public static CourseState DecodeOrNull( byte[] packed )
 	{
-		var raw = Blob.Unpack( packed );
-		if ( raw == null ) return null;
+		var content = Blob.UnpackOrNull( packed );
+		if ( content == null ) return null;
 		try
 		{
-			using var r = new BinaryReader( new MemoryStream( raw ) );
-			if ( r.ReadByte() != Format ) return null;
-			var preset = r.ReadString();
-			int revision = r.ReadInt32(), next = r.ReadInt32();
-			// Check each count against the bytes that are really there before allocating.
-			int Count( int limit, int size )
-			{
-				int n = r.ReadInt32();
-				if ( n < 0 || n > limit || (long)n * size > raw.Length - r.BaseStream.Position ) throw new InvalidDataException();
-				return n;
-			}
-			var pieces = new Piece[Count( 1 << 16, 37 )];
-			for ( int i = 0; i < pieces.Length; i++ )
-			{
-				int id = r.ReadInt32();
-				var kind = (PieceKind)r.ReadByte();
-				int mount = r.ReadInt32();
-				var at = new Vector3( r.ReadSingle(), r.ReadSingle(), r.ReadSingle() );
-				pieces[i] = new Piece( id, kind, at, new Rotation( r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle() ), mount );
-			}
-			var ground = new (int, short)[Count( MaxGround, 6 )];
-			for ( int i = 0; i < ground.Length; i++ ) ground[i] = (r.ReadInt32(), r.ReadInt16());
-			var hidden = new int[Count( MaxHidden, 4 )];
-			for ( int i = 0; i < hidden.Length; i++ ) hidden[i] = r.ReadInt32();
-			if ( revision < 0 || next < 1 || next > MaxId || preset.Length > 32 || r.BaseStream.Position != raw.Length ) return null;
-			return new CourseState { Preset = preset, Revision = revision, NextId = next, Pieces = pieces, Ground = ground, Hidden = hidden };
+			using var reader = new BinaryReader( new MemoryStream( content ) );
+			if ( reader.ReadByte() != FormatVersion ) return null;
+			var state = ReadContents( reader );
+			bool reachedEnd = reader.BaseStream.Position == content.Length;
+			return reachedEnd && state.IsPlausible ? state : null;
 		}
 		catch ( Exception ) { return null; }
 	}
 
-	/// <summary>Rebuild the course. Anything that no longer fits this world is left out and counted, never fatal.</summary>
-	public Course Build( WorldPreset preset, out int dropped )
+	static CourseState ReadContents( BinaryReader reader ) => new()
 	{
-		var course = new Course( preset );
-		float edge = course.Ground.Extent;
-		var kept = new Dictionary<int, Piece>();
-		foreach ( var p in Pieces )
-		{
-			if ( kept.Count >= Course.MaxPieces || p.Id < 1 || p.Id >= MaxId || p.Mount < 0 || p.Mount == p.Id || !PieceInfo.Known( p.Kind ) || !p.Finite ) continue;
-			var q = p.Rotation;
-			if ( MathF.Abs( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1 ) > .01f || p.Position.Length > 1e6f ) continue;
-			var b = Solids.Bounds( p );
-			if ( b.Mins.x < -edge || b.Mins.y < -edge || b.Maxs.x > edge || b.Maxs.y > edge || b.Maxs.z > preset.Ceiling || b.Maxs.z < preset.KillZ + 100 ) continue;
-			kept.TryAdd( p.Id, p );
-		}
-		// A strip whose ramp was dropped would hang in the air.
-		for ( bool again = true; again; )
-		{
-			again = false;
-			foreach ( var p in kept.Values.Where( p => p.Mount != 0 && !kept.ContainsKey( p.Mount ) ).ToArray() ) again |= kept.Remove( p.Id );
-		}
-		var land = new Dictionary<int, short>();
-		foreach ( var (vertex, steps) in Ground )
-		{
-			if ( (uint)vertex >= course.Ground.Vertices || steps == 0 ) continue;
-			int across = course.Ground.Cells + 1;
-			float height = course.Ground.Base( vertex % across, vertex / across ) + steps * Overshoot.Ground.Step;
-			if ( height >= Overshoot.Ground.MinHeight - .01f && height <= Overshoot.Ground.MaxHeight + .01f ) land.TryAdd( vertex, steps );
-		}
-		var cleared = Hidden.Where( i => (uint)i < preset.Scenery.Count && preset.Scenery[i].Removable ).Distinct().ToArray();
-		dropped = Pieces.Length - kept.Count + Ground.Length - land.Count + Hidden.Length - cleared.Length;
-		course.Apply( new Change
-		{
-			Added = kept.Values.ToArray(), Hidden = cleared,
-			Terrain = land.Select( e => new GroundEdit( e.Key, 0, e.Value ) ).ToArray()
-		} );
-		course.Resume( Revision, NextId );
-		return course;
+		Preset = reader.ReadString(),
+		Revision = reader.ReadInt32(),
+		NextId = reader.ReadInt32(),
+		Pieces = ReadList( reader, MaxPieces, PieceBytes, PieceFormat.ReadPiece ),
+		Ground = ReadList( reader, MaxGroundOffsets, GroundOffsetBytes, ReadGroundOffset ),
+		HiddenScenery = ReadList( reader, MaxHiddenScenery, sizeof( int ), source => source.ReadInt32() )
+	};
+
+	static void WriteList<T>( BinaryWriter writer, T[] items, Action<BinaryWriter, T> writeItem )
+	{
+		writer.Write( items.Length );
+		foreach ( var item in items ) writeItem( writer, item );
 	}
 
-	/// <summary>What turns one course into another, so a resync edits the live world instead of rebuilding it.</summary>
-	public static Change Between( Course from, Course to )
+	static T[] ReadList<T>( BinaryReader reader, int maxCount, int itemBytes, Func<BinaryReader, T> readItem )
 	{
-		var vertices = from.Ground.Edits.Keys.Union( to.Ground.Edits.Keys );
-		return new Change
-		{
-			Removed = from.Pieces.Values.Where( p => to.Find( p.Id ) != p ).ToArray(),
-			Added = to.Pieces.Values.Where( p => from.Find( p.Id ) != p ).ToArray(),
-			Terrain = vertices.Where( v => from.Ground.Edit( v ) != to.Ground.Edit( v ) )
-				.Select( v => new GroundEdit( v, from.Ground.Edit( v ), to.Ground.Edit( v ) ) ).ToArray(),
-			Hidden = to.HiddenScenery.Except( from.HiddenScenery ).ToArray(),
-			Shown = from.HiddenScenery.Except( to.HiddenScenery ).ToArray()
-		};
+		int count = reader.ReadInt32();
+		long remainingBytes = reader.BaseStream.Length - reader.BaseStream.Position;
+		if ( count < 0 || count > maxCount || (long)count * itemBytes > remainingBytes ) throw new InvalidDataException();
+		var items = new T[count];
+		for ( int i = 0; i < count; i++ ) items[i] = readItem( reader );
+		return items;
 	}
+
+	static void WriteGroundOffset( BinaryWriter writer, GroundOffset offset )
+	{
+		writer.Write( offset.Vertex );
+		writer.Write( offset.Steps );
+	}
+
+	static GroundOffset ReadGroundOffset( BinaryReader reader ) => new( reader.ReadInt32(), reader.ReadInt16() );
 }

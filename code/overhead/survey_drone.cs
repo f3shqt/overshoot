@@ -1,68 +1,84 @@
 namespace Overshoot;
 
-/// <summary>The small machine that stands for a friend who is looking from above, and the pin that marks what they look
-/// at. Plain facets in the kit's paint, with the player's colour on top where others see it.</summary>
 public static class SurveyDrone
 {
 	public const float PinHeight = 24;
 	static readonly Dictionary<int, Model> drones = new(), pins = new();
 
-	static Color32 Paint( int slot ) => slot switch
-	{
-		0 => new( 255, 183, 54, 255 ), 1 => new( 61, 228, 255, 255 ), 2 => new( 171, 237, 75, 255 ), _ => new( 255, 106, 153, 255 )
-	};
+	public static Model DroneFor( int slot ) => Cached( drones, slot, DroneShape );
+	public static Model PinFor( int slot ) => Cached( pins, slot, PinShape );
 
-	public static Model For( int slot ) => Cached( drones, slot, Body );
-	public static Model Pin( int slot ) => Cached( pins, slot, Marker );
-
-	static Model Cached( Dictionary<int, Model> models, int slot, Func<Color32, Facets> make )
+	static Model Cached( Dictionary<int, Model> models, int slot, Func<Color32, Facets> shape )
 	{
 		if ( models.TryGetValue( slot, out var model ) && model is { IsError: false } ) return model;
-		return models[slot] = Model.Builder.AddMesh( make( Paint( slot ) ).Mesh() ).Create();
+		return models[slot] = Model.Builder.AddMesh( shape( SlotPaint.Of( slot ) ).Mesh() ).Create();
 	}
 
-	/// <summary>About 64 across, facing +X. Four stubby arms, a round lens and one stripe down the back.</summary>
-	public static Facets Body( Color32 paint )
+	static Facets DroneShape( Color32 paint )
 	{
-		var f = new Facets();
-		// Hull: a low box with clipped corners, darker below.
-		f.Plate( 0, 0, 17, 12, 5, -5, 4, Kit.Marine, Kit.Marine );
-		f.Plate( 0, 0, 13, 9, 4, 4, 7.5f, paint, paint );
-		f.Plate( 0, 0, 12, 8, 4, -8, -5, Kit.Frame, Kit.Frame );
-		for ( int i = 0; i < 4; i++ )
-		{
-			int x = i < 2 ? 1 : -1, y = i % 2 == 0 ? 1 : -1;
-			var hub = new Vector3( x * 23, y * 21, 3 );
-			var root = new Vector3( x * 12, y * 8, 0 );
-			var way = hub - root;
-			f.Box( new Transform( (hub + root) / 2, Rotation.LookAt( way ) ), new Vector3( way.Length / 2, 1.8f, 1.6f ), Kit.Frame );
-			// A flat eight-sided guard with a bright rim reads as a rotor from any side.
-			var ring = new Vector2[8];
-			for ( int k = 0; k < 8; k++ ) ring[k] = new Vector2( hub.x + 10.5f * MathF.Cos( (k + .5f) * MathF.Tau / 8 ), hub.y + 10.5f * MathF.Sin( (k + .5f) * MathF.Tau / 8 ) );
-			f.Prism( ring, 3.4f, 6, x > 0 ? paint : Kit.Ivory, Kit.Gap );
-			f.Prism( ring.Select( p => new Vector2( hub.x, hub.y ) + (p - new Vector2( hub.x, hub.y )) * .22f ).ToArray(), 6, 8.5f, Kit.Steel, Kit.Steel, false );
-		}
-		// The lens looks forward and down.
-		f.Box( new Transform( new Vector3( 14, 0, -7 ), Rotation.FromPitch( 35 ) ), new Vector3( 6, 5, 4.5f ), Kit.Ivory );
-		f.Box( new Transform( new Vector3( 19, 0, -10.6f ), Rotation.FromPitch( 35 ) ), new Vector3( 1.2f, 3.4f, 3 ), Kit.Rubber );
-		return f;
+		var facets = new Facets();
+		AddHull( facets, paint );
+		foreach ( int x in new[] { 1, -1 } )
+			foreach ( int y in new[] { 1, -1 } ) AddRotorArm( facets, x, y, paint );
+		AddCamera( facets );
+		return facets;
 	}
 
-	/// <summary>A solid pin standing on its point, with a dark collar so that it shows on pale ground.</summary>
-	public static Facets Marker( Color32 paint )
+	static void AddHull( Facets facets, Color32 paint )
 	{
-		var f = new Facets();
-		const float Wide = 7, Neck = 17;
-		Vector3 P( int i, float r, float z ) => new( r * MathF.Cos( i * MathF.Tau / 6 ), r * MathF.Sin( i * MathF.Tau / 6 ), z );
-		for ( int i = 0; i < 6; i++ )
+		facets.Plate( 0, 0, 17, 12, 5, -5, 4, Kit.Marine, Kit.Marine );
+		facets.Plate( 0, 0, 13, 9, 4, 4, 7.5f, paint, paint );
+		facets.Plate( 0, 0, 12, 8, 4, -8, -5, Kit.Frame, Kit.Frame );
+	}
+
+	static void AddRotorArm( Facets facets, int x, int y, Color32 paint )
+	{
+		const int GuardSides = 8;
+		const float GuardRadius = 10.5f, HubShare = .22f;
+		var hub = new Vector3( x * 23, y * 21, 3 );
+		var root = new Vector3( x * 12, y * 8, 0 );
+		var arm = hub - root;
+		facets.Box( new Transform( (hub + root) / 2, Rotation.LookAt( arm ) ), new Vector3( arm.Length / 2, 1.8f, 1.6f ), Kit.Frame );
+
+		var centre = new Vector2( hub.x, hub.y );
+		var guard = new Vector2[GuardSides];
+		for ( int i = 0; i < GuardSides; i++ )
 		{
-			int shade = i % 2 == 0 ? 0 : -14;
-			f.Face( Vector3.Zero, P( i + 1, Wide, Neck ), P( i, Wide, Neck ), paint, shade );
-			f.Quad( P( i, Wide + 1.4f, Neck ), P( i + 1, Wide + 1.4f, Neck ), P( i + 1, Wide + 1.4f, Neck + 3 ), P( i, Wide + 1.4f, Neck + 3 ), Kit.Gap, shade );
-			f.Quad( P( i, Wide, Neck ), P( i + 1, Wide, Neck ), P( i + 1, Wide + 1.4f, Neck ), P( i, Wide + 1.4f, Neck ), Kit.Gap, -10 );
-			f.Quad( P( i, Wide + 1.4f, Neck + 3 ), P( i + 1, Wide + 1.4f, Neck + 3 ), P( i + 1, 3, PinHeight ), P( i, 3, PinHeight ), paint, shade );
-			f.Face( Vector3.Up * PinHeight, P( i, 3, PinHeight ), P( i + 1, 3, PinHeight ), paint, 6 );
+			float angle = (i + .5f) * MathF.Tau / GuardSides;
+			guard[i] = new Vector2( hub.x + GuardRadius * MathF.Cos( angle ), hub.y + GuardRadius * MathF.Sin( angle ) );
 		}
-		return f;
+		bool atFront = x > 0;
+		facets.Prism( guard, 3.4f, 6, atFront ? paint : Kit.Ivory, Kit.Gap );
+		facets.Prism( guard.Select( corner => centre + (corner - centre) * HubShare ).ToArray(), 6, 8.5f, Kit.Steel, Kit.Steel, false );
+	}
+
+	static void AddCamera( Facets facets )
+	{
+		var downwards = Rotation.FromPitch( 35 );
+		facets.Box( new Transform( new Vector3( 14, 0, -7 ), downwards ), new Vector3( 6, 5, 4.5f ), Kit.Ivory );
+		facets.Box( new Transform( new Vector3( 19, 0, -10.6f ), downwards ), new Vector3( 1.2f, 3.4f, 3 ), Kit.Rubber );
+	}
+
+	static Facets PinShape( Color32 paint )
+	{
+		const int Sides = 6;
+		const float HeadRadius = 7, CollarRadius = HeadRadius + 1.4f, TopRadius = 3;
+		const float CollarBottom = 17, CollarTop = CollarBottom + 3;
+		var facets = new Facets();
+		Vector3 Corner( int side, float radius, float height ) =>
+			new( radius * MathF.Cos( side * MathF.Tau / Sides ), radius * MathF.Sin( side * MathF.Tau / Sides ), height );
+		void AddBand( int side, float lowRadius, float low, float highRadius, float high, Color32 tint, int shade ) =>
+			facets.Quad( Corner( side, lowRadius, low ), Corner( side + 1, lowRadius, low ), Corner( side + 1, highRadius, high ), Corner( side, highRadius, high ), tint, shade );
+
+		for ( int side = 0; side < Sides; side++ )
+		{
+			int shade = side % 2 == 0 ? 0 : -14;
+			facets.Face( Vector3.Zero, Corner( side + 1, HeadRadius, CollarBottom ), Corner( side, HeadRadius, CollarBottom ), paint, shade );
+			AddBand( side, CollarRadius, CollarBottom, CollarRadius, CollarTop, Kit.Gap, shade );
+			AddBand( side, HeadRadius, CollarBottom, CollarRadius, CollarBottom, Kit.Gap, -10 );
+			AddBand( side, CollarRadius, CollarTop, TopRadius, PinHeight, paint, shade );
+			facets.Face( Vector3.Up * PinHeight, Corner( side, TopRadius, PinHeight ), Corner( side + 1, TopRadius, PinHeight ), paint, 6 );
+		}
+		return facets;
 	}
 }
