@@ -41,7 +41,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 		{
 			if ( AtTitle ) return 0;
 			if ( !Online ) return 1;
-			return Host ? guests.Count + 1 : Scene.GetAll<Rider>().Count();
+			return Host ? Guests.Count + 1 : Scene.GetAll<Rider>().Count();
 		}
 	}
 
@@ -72,7 +72,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 		if ( Opening ) AdvanceOpeningToFriends();
 		if ( !AtTitle )
 		{
-			SendWorldToGuests();
+			Guests.SendWorlds();
 			FollowHost();
 			AutosaveWhenDue();
 		}

@@ -108,7 +108,7 @@ public sealed partial class Session
 			return;
 		}
 		Notify( "Friends can join now" );
-		WelcomeConnectedGuests();
+		Guests.WelcomeConnected();
 		if ( MenuOpen ) OpenFriends();
 	}
 

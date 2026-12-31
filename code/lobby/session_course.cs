@@ -2,7 +2,6 @@ namespace Overshoot;
 
 public sealed partial class Session
 {
-	const int MaxRequestBytes = 96 * 1024;
 	const int NoAuthor = -1;
 
 	public event Action<Change> Committed;
@@ -29,11 +28,11 @@ public sealed partial class Session
 	void RequestChange( Change change )
 	{
 		var bytes = change.Encode();
-		if ( bytes.Length > MaxRequestBytes ) Notify( "Too many pieces at once" );
+		if ( bytes.Length > Link.MaxRequestBytes ) Notify( "Too many pieces at once" );
 		else Link.Request( bytes );
 	}
 
-	string CommitOrExplain( Change request, int author )
+	internal string CommitOrExplain( Change request, int author )
 	{
 		bool undecodable = request.HiddenScenery.Length > Change.MaxScenery || request.ShownScenery.Length > Change.MaxScenery;
 		if ( undecodable ) return "Too many rocks at once";

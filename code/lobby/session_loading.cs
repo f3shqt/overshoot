@@ -5,7 +5,7 @@ public sealed partial class Session
 	const float BuildTimeoutSeconds = 30;
 	// The loading screen has to be up before the heavy work.
 	const int FramesBeforeBuild = 2;
-	const int HostSlot = 0;
+	internal const int HostSlot = 0;
 
 	Func<Course> createPendingCourse;
 	int framesUntilBuild;
@@ -170,7 +170,7 @@ public sealed partial class Session
 		ShowLoadingNoticeForItsFullTime();
 		if ( !Host ) return;
 		worldSave.PostponeAutosave();
-		if ( Online ) WelcomeConnectedGuests();
+		if ( Online ) Guests.WelcomeConnected();
 	}
 
 	void ShowLoadingNoticeForItsFullTime() => sinceNotice = 0;
@@ -181,7 +181,7 @@ public sealed partial class Session
 		if ( Host && !AtTitle )
 			for ( int slot = 0; slot < Capacity; slot++ )
 				StopMusicFrom( slot );
-		guests.Clear();
+		Guests.Clear();
 		changeFeed = null;
 		chunkJoiner = null;
 		// Disconnect ends the transport, but the scene and its networked roots stay.
@@ -195,7 +195,7 @@ public sealed partial class Session
 		Course = null;
 	}
 
-	void StopMusicFrom( int slot )
+	internal void StopMusicFrom( int slot )
 	{
 		if ( Link.IsValid() ) Link.GetComponent<RadioLink>()?.Forget( slot );
 	}
