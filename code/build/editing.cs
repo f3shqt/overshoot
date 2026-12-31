@@ -8,7 +8,6 @@ public static class Editing
 {
 	public const int MaxSelected = 256;
 
-	const float ColumnHalfHeight = 20000;
 	const float WallNormalZ = .5f;
 	const float RoundingSlack = .01f, OnGridTolerance = .01f;
 	const float BottomLayerHeight = Placing.Grid + 1;
@@ -64,9 +63,8 @@ public static class Editing
 
 	public static List<int> IdsInRectangle( Course course, Vector3 corner, Vector3 oppositeCorner )
 	{
-		var low = Vector3.Min( corner, oppositeCorner ).WithZ( -ColumnHalfHeight );
-		var high = Vector3.Max( corner, oppositeCorner ).WithZ( ColumnHalfHeight );
-		return course.Near( new BBox( low, high ) ).Select( piece => piece.Id ).Take( MaxSelected ).ToList();
+		var rectangle = new BBox( Vector3.Min( corner, oppositeCorner ), Vector3.Max( corner, oppositeCorner ) );
+		return course.Near( Solids.ColumnThrough( rectangle ) ).Select( piece => piece.Id ).Take( MaxSelected ).ToList();
 	}
 
 	public static bool WriteSameRecords( Change a, Change b ) => a.Removed.SequenceEqual( b.Removed ) && a.Added.SequenceEqual( b.Added ) &&
@@ -76,17 +74,6 @@ public static class Editing
 	static bool IsMountedWithin( HashSet<int> ids, Piece part ) => part.IsMounted && ids.Contains( part.Mount );
 	static float DegreesOf( float y, float x ) => MathF.Atan2( y, x ) * 180 / MathF.PI;
 	static int FineTurnsIn( float degrees ) => (int)MathF.Round( degrees / Placing.FineTurnDegrees );
-
-	static BBox BoundsOf( IReadOnlyList<Piece> parts )
-	{
-		var bounds = Solids.Bounds( parts[0] );
-		foreach ( var part in parts )
-		{
-			var box = Solids.Bounds( part );
-			bounds = new BBox( Vector3.Min( bounds.Mins, box.Mins ), Vector3.Max( bounds.Maxs, box.Maxs ) );
-		}
-		return bounds;
-	}
 
 	static Piece[] TurnAround( IReadOnlyList<Piece> parts, Vector3 pivot, int quarters )
 	{
@@ -120,7 +107,7 @@ public static class Editing
 	static CarriedPlacement PlaceLooseSet( Course course, IReadOnlyList<Piece> parts, Aim aim, int quarterTurns, IReadOnlySet<int> ignoredIds )
 	{
 		var structures = parts.Where( part => part.Info.IsStructure ).ToArray();
-		var bounds = BoundsOf( structures.Length > 0 ? structures : parts );
+		var bounds = Solids.Bounds( structures.Length > 0 ? structures : parts );
 		var pivot = ((bounds.Mins + bounds.Maxs) / 2).WithZ( bounds.Mins.z );
 		var turned = TurnAround( parts, pivot, quarterTurns );
 		var landing = SnapLooseSet( course, aim, bounds, quarterTurns );

@@ -3,7 +3,7 @@ namespace Overshoot;
 public sealed class Course
 {
 	public const int MaxPieces = 1 << 16;
-	const float GridCell = 400, ColumnHalfHeight = 20000;
+	const float GridCell = 400;
 	const float LowestTopAboveKillZ = 100;
 	const float DigFloorAboveKillZ = 120, DigFloorUnderSea = 100;
 	const float BuriedDepth = 2, RestingGap = 3, HeadroomUnderPiece = 4;
@@ -20,6 +20,7 @@ public sealed class Course
 	readonly HashSet<int> hiddenScenery = new();
 	readonly Dictionary<(int, int), List<int>> grid = new();
 	readonly Dictionary<int, BBox> bounds = new();
+	readonly Dictionary<int, HashSet<int>> idsByMount = new();
 
 	public Course( WorldPreset preset )
 	{
@@ -46,17 +47,15 @@ public sealed class Course
 
 	public List<Piece> WithMounted( IEnumerable<int> ids )
 	{
-		var found = ids.Where( pieces.ContainsKey ).ToHashSet();
-		int previousCount;
-		do
-		{
-			previousCount = found.Count;
-			foreach ( var piece in pieces.Values )
-				if ( piece.IsMounted && found.Contains( piece.Mount ) ) found.Add( piece.Id );
-		}
-		while ( found.Count > previousCount );
+		var found = new HashSet<int>();
+		var unvisited = new Queue<int>( ids.Where( pieces.ContainsKey ) );
+		while ( unvisited.TryDequeue( out int id ) )
+			if ( found.Add( id ) )
+				foreach ( int mounted in IdsMountedOn( id ) ) unvisited.Enqueue( mounted );
 		return found.Select( id => pieces[id] ).ToList();
 	}
+
+	internal IReadOnlyCollection<int> IdsMountedOn( int id ) => idsByMount.TryGetValue( id, out var ids ) ? ids : Array.Empty<int>();
 
 	internal bool IsOutOfBounds( BBox box ) =>
 		box.Mins.x < -Ground.Extent || box.Mins.y < -Ground.Extent || box.Maxs.x > Ground.Extent || box.Maxs.y > Ground.Extent || box.Maxs.z > Preset.Ceiling;
@@ -89,9 +88,9 @@ public sealed class Course
 	BBox ColumnAround( int x, int y )
 	{
 		float centreX = Ground.PositionOf( x ), centreY = Ground.PositionOf( y );
-		return new BBox(
-			new Vector3( centreX - Ground.Cell + 1, centreY - Ground.Cell + 1, -ColumnHalfHeight ),
-			new Vector3( centreX + Ground.Cell - 1, centreY + Ground.Cell - 1, ColumnHalfHeight ) );
+		return Solids.ColumnThrough( new BBox(
+			new Vector3( centreX - Ground.Cell + 1, centreY - Ground.Cell + 1, 0 ),
+			new Vector3( centreX + Ground.Cell - 1, centreY + Ground.Cell - 1, 0 ) ) );
 	}
 
 	public string FindProblem( Change change, IReadOnlyList<BBox> bodies = null ) => ChangeRules.FindProblem( this, change, bodies );
@@ -125,6 +124,7 @@ public sealed class Course
 		var box = Solids.Bounds( piece );
 		pieces[piece.Id] = piece;
 		bounds[piece.Id] = box;
+		if ( piece.IsMounted ) RecordMount( piece );
 		foreach ( var cell in GridCells( box ) )
 		{
 			if ( !grid.TryGetValue( cell, out var ids ) ) grid[cell] = ids = new();
@@ -135,10 +135,24 @@ public sealed class Course
 
 	void Remove( int id )
 	{
-		if ( !pieces.Remove( id ) ) return;
+		if ( !pieces.Remove( id, out var piece ) ) return;
+		if ( piece.IsMounted ) ForgetMount( piece );
 		foreach ( var cell in GridCells( bounds[id] ) )
 			if ( grid.TryGetValue( cell, out var ids ) ) ids.Remove( id );
 		bounds.Remove( id );
+	}
+
+	void RecordMount( Piece piece )
+	{
+		if ( !idsByMount.TryGetValue( piece.Mount, out var ids ) ) idsByMount[piece.Mount] = ids = new();
+		ids.Add( piece.Id );
+	}
+
+	void ForgetMount( Piece piece )
+	{
+		var ids = idsByMount[piece.Mount];
+		ids.Remove( piece.Id );
+		if ( ids.Count == 0 ) idsByMount.Remove( piece.Mount );
 	}
 
 	static IEnumerable<(int, int)> GridCells( BBox box )

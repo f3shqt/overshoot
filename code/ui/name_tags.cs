@@ -8,34 +8,22 @@ public sealed class NameTags : Panel
 	const float HeightAboveHead = 14;
 	const float MaxOpacity = .9f;
 
-	readonly Dictionary<Rider, Label> tags = new();
+	readonly FloatingTags<Rider> tags = new( CreateTag );
 
 	public override void Tick()
 	{
 		var session = Session.Current;
 		var camera = session?.Camera;
 		if ( !session.IsValid() || !camera.IsValid() ) return;
-		RemoveTagsOfDepartedRiders();
+		tags.RemoveDeparted();
 		foreach ( var rider in session.Scene.GetAll<Rider>() )
-			if ( rider != session.Local && rider.StockController.IsValid() ) UpdateTag( TagOf( rider ), rider, camera );
+			if ( rider != session.Local && rider.StockController.IsValid() ) UpdateTag( tags.TagOf( rider, this ), rider, camera );
 	}
 
-	void RemoveTagsOfDepartedRiders()
+	static Label CreateTag()
 	{
-		foreach ( var departed in tags.Keys.Where( rider => !rider.IsValid() ).ToArray() )
-		{
-			tags[departed].Delete( true );
-			tags.Remove( departed );
-		}
-	}
-
-	Label TagOf( Rider rider )
-	{
-		if ( tags.TryGetValue( rider, out var existing ) ) return existing;
 		var tag = new Label();
 		tag.AddClass( "tag" );
-		AddChild( tag );
-		tags[rider] = tag;
 		return tag;
 	}
 
@@ -45,12 +33,12 @@ public sealed class NameTags : Panel
 		var fromCamera = tagPosition - camera.WorldPosition;
 		float distance = fromCamera.Length;
 		bool visible = Vector3.Dot( fromCamera, camera.WorldRotation.Forward ) > MinDistanceAhead && distance < MaxDistance;
-		tag.Style.Display = visible ? DisplayMode.Flex : DisplayMode.None;
-		if ( !visible ) return;
-		tag.Text = PlayerNames.Shorten( rider.DisplayName );
-		var screenPosition = camera.PointToScreenNormal( tagPosition );
-		tag.Style.Left = Length.Fraction( screenPosition.x );
-		tag.Style.Top = Length.Fraction( screenPosition.y );
-		tag.Style.Opacity = Math.Clamp( (MaxDistance - distance) / FadeDistance, 0, MaxOpacity );
+		if ( !visible )
+		{
+			tag.Hide();
+			return;
+		}
+		float opacity = Math.Clamp( (MaxDistance - distance) / FadeDistance, 0, MaxOpacity );
+		tag.ShowAt( camera.PointToScreenNormal( tagPosition ), PlayerNames.Shorten( rider.DisplayName ), opacity );
 	}
 }

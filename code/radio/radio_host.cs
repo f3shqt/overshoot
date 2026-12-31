@@ -112,7 +112,7 @@ internal sealed class RadioHost
 		if ( group == null )
 		{
 			if ( groups.Count >= GroupLimit ) return "Eight playlists are playing. Link to one or stop one first.";
-			group = AddGroup( request.Cabinet, request.Shuffle, now );
+			group = AddGroup( request.Cabinet, request.Shuffle );
 		}
 		else if ( group.NextPickAt > now ) return "Try again in a moment";
 		group.NextPickAt = now + PickCooldownSeconds;
@@ -124,13 +124,13 @@ internal sealed class RadioHost
 		return null;
 	}
 
-	Group AddGroup( int cabinet, bool shuffle, double now )
+	Group AddGroup( int cabinet, bool shuffle )
 	{
 		var group = new Group
 		{
 			State = new( nextId++, new[] { cabinet }, 0, 0, 0, "", false, shuffle, Tracks.Count > 1, 0, 0, null ),
 			Queue = new( shuffle, random ),
-			Frames = new( now )
+			Frames = new()
 		};
 		groups.Add( group );
 		return group;

@@ -6,7 +6,7 @@ public sealed class FriendTags : PanelComponent
 {
 	const int BelowHud = 5;
 	const float MinVisibleAlpha = .05f;
-	readonly Dictionary<PresenceView, Label> tags = new();
+	readonly FloatingTags<PresenceView> tags = new( CreateTag );
 
 	internal static void Create( GameObject parent )
 	{
@@ -18,30 +18,11 @@ public sealed class FriendTags : PanelComponent
 	protected override void OnUpdate()
 	{
 		if ( !Panel.IsValid() ) return;
-		RemoveTagsOfLeavers();
+		tags.RemoveDeparted();
 		var session = Session.Current;
 		var camera = session.IsValid() && session.Playing ? session.Camera : null;
 		foreach ( var view in Scene.GetAll<PresenceView>() )
-			if ( view.Source.IsValid() && view.Source.Rider.IsValid() ) UpdateTag( TagOf( view ), view, camera );
-	}
-
-	void RemoveTagsOfLeavers()
-	{
-		foreach ( var leaver in tags.Keys.Where( view => !view.IsValid() ).ToArray() )
-		{
-			tags[leaver].Delete( true );
-			tags.Remove( leaver );
-		}
-	}
-
-	Label TagOf( PresenceView view )
-	{
-		if ( !tags.TryGetValue( view, out var tag ) )
-		{
-			tags[view] = tag = CreateTag();
-			Panel.AddChild( tag );
-		}
-		return tag;
+			if ( view.Source.IsValid() && view.Source.Rider.IsValid() ) UpdateTag( tags.TagOf( view, Panel ), view, camera );
 	}
 
 	static Label CreateTag()
@@ -65,12 +46,12 @@ public sealed class FriendTags : PanelComponent
 		bool behindCamera = true;
 		var screenPosition = camera.IsValid() ? camera.PointToScreenNormal( view.NamePosition, out behindCamera ) : default;
 		bool visible = !behindCamera && view.NameAlpha > MinVisibleAlpha;
-		tag.Style.Display = visible ? DisplayMode.Flex : DisplayMode.None;
-		if ( !visible ) return;
-		tag.Text = view.Source.ShortName;
+		if ( !visible )
+		{
+			tag.Hide();
+			return;
+		}
 		tag.Style.FontColor = view.Source.Colour;
-		tag.Style.Left = Length.Fraction( screenPosition.x );
-		tag.Style.Top = Length.Fraction( screenPosition.y );
-		tag.Style.Opacity = Math.Clamp( view.NameAlpha, 0, 1 );
+		tag.ShowAt( screenPosition, view.Source.ShortName, Math.Clamp( view.NameAlpha, 0, 1 ) );
 	}
 }

@@ -144,7 +144,7 @@ public sealed partial class PresenceView
 	void UpdateSightLine( bool pointingFromAbove )
 	{
 		float clearance = BuildView.Overhead ? SightClearanceOverhead : SightClearanceOnFoot;
-		bool visible = pointingFromAbove && !droneTooClose && DistanceToSegment( MyEye, droneEye, lookPoint ) > clearance;
+		bool visible = pointingFromAbove && !droneTooClose && new Segment( droneEye, lookPoint ).DistanceTo( MyEye ) > clearance;
 		if ( !visible )
 		{
 			sightLine?.Hide();
@@ -153,12 +153,5 @@ public sealed partial class PresenceView
 		sightLine ??= new( GameObject, "Sight line" );
 		float width = StrokeWidthAt( (droneEye + lookPoint) / 2 );
 		sightLine.Draw( new[] { droneEye, lookPoint }, colour.WithAlpha( SightAlpha * presence ), width, SightEndAlpha );
-	}
-
-	static float DistanceToSegment( Vector3 point, Vector3 start, Vector3 end )
-	{
-		var span = end - start;
-		float share = span.LengthSquared < 1 ? 0 : Math.Clamp( Vector3.Dot( point - start, span ) / span.LengthSquared, 0, 1 );
-		return (start + span * share - point).Length;
 	}
 }
