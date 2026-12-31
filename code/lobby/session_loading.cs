@@ -154,31 +154,7 @@ public sealed partial class Session
 			DisconnectAndShowTitle( "The lobby could not share this world. Please try again." );
 			return;
 		}
-		TrySpawnRider( Connection.Local, HostSlot );
-	}
-
-	bool TrySpawnRider( Connection owner, int slot )
-	{
-		using var scope = Scene.Push();
-		var riderObject = new GameObject( true, $"Rider {slot + 1}" ) { NetworkMode = NetworkMode.Never };
-		riderObject.WorldPosition = SpawnSearch.Find( Course, slot, feet => StandingRoom.IsFreeOfRidersAndScenery( Scene, feet, Bodies() ) );
-		riderObject.Tags.Add( "player" );
-		var stockController = riderObject.AddComponent<PlayerController>();
-		stockController.ThirdPerson = false;
-		stockController.ToggleCameraModeButton = "";
-		stockController.EyeAngles = new Angles( 0, Course.Preset.SpawnYaw, 0 );
-		var rider = riderObject.AddComponent<Rider>();
-		rider.Slot = slot;
-		riderObject.AddComponent<RiderMovement>();
-		riderObject.AddComponent<RiderRadio>();
-		riderObject.AddComponent<RiderPresence>();
-		if ( Online && !FriendsLobby.TryShare( riderObject, owner ) )
-		{
-			riderObject.Destroy();
-			return false;
-		}
-		Bind( rider );
-		return true;
+		RiderSpawner.TrySpawn( this, Connection.Local, HostSlot );
 	}
 
 	internal void Bind( Rider rider )

@@ -68,7 +68,7 @@ public sealed partial class Session
 	{
 		if ( FindOrWelcome( caller ) is not { HasWorld: true, HasRider: false } guest ) return;
 		if ( !guest.ArrivalsAndRefusals.Take( RealTime.NowDouble ) ) return;
-		guest.HasRider = TrySpawnRider( guest.Connection, guest.Slot );
+		guest.HasRider = RiderSpawner.TrySpawn( this, guest.Connection, guest.Slot );
 		if ( guest.HasRider ) Notify( $"{guest.Name} joined" );
 	}
 
