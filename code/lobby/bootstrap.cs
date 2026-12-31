@@ -8,9 +8,11 @@ public sealed class Bootstrap : Component
 		var camera = CreateCamera( root );
 		var session = root.AddComponent<Session>();
 		session.Camera = camera;
-		root.AddComponent<Builder>();
-		root.AddComponent<OverheadEditor>();
-		root.AddComponent<Radio>();
+		var builder = root.AddComponent<Builder>();
+		var overhead = root.AddComponent<OverheadEditor>();
+		var radio = root.AddComponent<Radio>();
+		session.Tools = new ITool[] { radio, builder, overhead };
+		session.View = overhead.View;
 		CreateScreen( root, "HUD", 10 ).AddComponent<Hud>();
 		session.Menu = CreateScreen( root, "Menu", 100 ).AddComponent<Menu>();
 	}

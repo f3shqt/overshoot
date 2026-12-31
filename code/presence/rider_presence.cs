@@ -81,7 +81,7 @@ public sealed class RiderPresence : Component
 		var session = Session.Current;
 		var builder = Builder.Current;
 		bool ready = session.IsValid() && session.Course != null && session.Playing && session.Camera.IsValid() && builder.IsValid();
-		return ready && (BuildView.Overhead || builder.Building || watchedFromAbove);
+		return ready && (session.View.Overhead || builder.Building || watchedFromAbove);
 	}
 
 	static PresenceState Observe( Session session, Builder builder )
@@ -89,7 +89,7 @@ public sealed class RiderPresence : Component
 		var aim = AimOf( session, builder );
 		return new()
 		{
-			Camera = BuildView.Overhead ? PoseOf( session.Camera ) : null,
+			Camera = session.View.Overhead ? PoseOf( session.Camera ) : null,
 			LookPoint = aim.Hit ? aim.Point : null,
 			Hand = HandOf( builder ),
 			Preview = PartsPreview.Of( builder.PreviewPieces ),
@@ -100,9 +100,9 @@ public sealed class RiderPresence : Component
 
 	static Aim AimOf( Session session, Builder builder )
 	{
-		var ray = BuildView.Aim( session.Camera );
-		float reach = BuildView.Overhead ? BuildView.Reach : LookReachOnFoot;
-		return BuildView.Overhead && builder.WorkHeight is float level
+		var ray = session.View.Aim( session.Camera );
+		float reach = session.View.Overhead ? session.View.Reach : LookReachOnFoot;
+		return session.View.Overhead && builder.WorkHeight is float level
 			? Aiming.OnPlane( session.Course, ray.Position, ray.Forward, reach, level )
 			: Aiming.Cast( session.Course, ray.Position, ray.Forward, reach );
 	}

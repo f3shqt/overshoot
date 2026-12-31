@@ -1,6 +1,6 @@
 namespace Overshoot;
 
-public sealed partial class Builder : Component
+public sealed partial class Builder : Component, ITool
 {
 	const string EditToolKey = "edit";
 	const float ClampVolume = .35f;
@@ -10,6 +10,7 @@ public sealed partial class Builder : Component
 
 	public bool Building => HeldItem.Length > 0;
 	public bool PaletteOpen { get; private set; }
+	public bool CapturesControl => PaletteOpen;
 	public string Hint { get; private set; } = "";
 	public int LastSlot { get; private set; }
 	public bool HoldsLastSlot => Building && HeldItem == hotbar[LastSlot];
@@ -20,6 +21,7 @@ public sealed partial class Builder : Component
 	public IReadOnlyList<string> Hotbar => hotbar.Keys;
 	public int HotbarHash => hotbar.Keys.Aggregate( 0, HashCode.Combine );
 	public int Count { get; private set; }
+	public bool IsDraggingLine => Count > 1;
 
 	public IReadOnlyList<Piece> PreviewPieces => plan?.Pieces ?? Array.Empty<Piece>();
 	public IReadOnlyCollection<int> Held => carriedIds ?? (IReadOnlyCollection<int>)selected;
@@ -41,7 +43,8 @@ public sealed partial class Builder : Component
 	CameraComponent View => session.IsValid() && session.Camera.IsValid() ? session.Camera : Scene.Camera;
 	Ray Eye => BuildView.Aim( View );
 	BBox[] RiderBodies => session.Bodies().ToArray();
-	static bool Clicked => BuildView.AcceptsClicks && Input.Pressed( "Attack1" );
+	IBuildView BuildView => session.View;
+	bool Clicked => BuildView.AcceptsClicks && Input.Pressed( "Attack1" );
 	bool InGesture => dragging || boxing || painting;
 
 	Vector3 LevelLook
@@ -123,7 +126,7 @@ public sealed partial class Builder : Component
 	{
 		bool replacedByOverheadBar = BuildView.Overhead;
 		if ( replacedByOverheadBar ) PaletteOpen = false;
-		else if ( Radio.Current?.PanelOpen != true && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
+		else if ( (PaletteOpen || session.Control) && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
 	}
 
 	void UseHeldItem()
@@ -160,7 +163,15 @@ public sealed partial class Builder : Component
 		Hint = "";
 	}
 
-	public bool Cancel()
+	void ITool.ClosePanel() => ClosePalette();
+
+	public void Close()
+	{
+		ClosePalette();
+		PutAway();
+	}
+
+	public bool TryStepBack()
 	{
 		if ( PaletteOpen )
 		{

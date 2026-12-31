@@ -16,8 +16,7 @@ public sealed partial class Session
 	public void OpenMenu()
 	{
 		if ( !Playing ) return;
-		Builder.Current?.ClosePalette();
-		Radio.Current?.ClosePanel();
+		foreach ( var tool in Tools ) tool.ClosePanel();
 		MenuOpen = true;
 		LeaveBlockedByFailedSave = false;
 		Status = "";

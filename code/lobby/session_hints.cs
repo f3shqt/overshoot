@@ -29,7 +29,7 @@ public sealed partial class Session
 
 	public string Hint { get; private set; } = "";
 
-	static bool IsDraggingLine => Builder.Current?.Count > 1;
+	bool IsDraggingLine => Tools.Any( tool => tool.IsDraggingLine );
 
 	void UpdateHint()
 	{
@@ -38,9 +38,9 @@ public sealed partial class Session
 			Hint = previousFullHint = "";
 			return;
 		}
-		if ( BuildView.Overhead )
+		if ( Tools.Select( tool => tool.HintOverride ).FirstOrDefault( hint => hint != null ) is { } hintOverride )
 		{
-			Hint = OverheadEditor.Current?.Hint ?? "";
+			Hint = hintOverride;
 			previousFullHint = "";
 			return;
 		}
@@ -51,11 +51,7 @@ public sealed partial class Session
 		Hint = hintMemory.Filter( previousFullHint );
 	}
 
-	static string FullHint()
-	{
-		var radioHint = Radio.Current?.Hint;
-		return string.IsNullOrEmpty( radioHint ) ? Builder.Current?.Hint ?? "" : radioHint;
-	}
+	string FullHint() => Tools.Select( tool => tool.Hint ).FirstOrDefault( hint => hint.Length > 0 ) ?? "";
 
 	bool WasJustDone( string hintKey )
 	{

@@ -61,7 +61,7 @@ public sealed partial class PresenceView
 		}
 		float distance = (droneEye - MyEye).Length;
 		// From above two cameras often share the same air, so it gives way before it covers the view.
-		float clearRoom = BuildView.Overhead ? ClearRoomOverhead : ClearRoomOnFoot;
+		float clearRoom = session.View.Overhead ? ClearRoomOverhead : ClearRoomOnFoot;
 		droneTooClose = distance < (droneTooClose ? clearRoom * ReappearShare : clearRoom);
 		drone.Enabled = !droneTooClose;
 		drone.WorldScale = Vector3.One * Math.Clamp( distance / DroneFullSizeDistance, 1, MaxDroneScale );
@@ -73,7 +73,7 @@ public sealed partial class PresenceView
 	void UpdatePointer( PresenceState state )
 	{
 		FollowLookPoint( state.LookPoint );
-		bool worthShowing = state.Overhead || state.Hand != HandCode.Empty || BuildView.Overhead;
+		bool worthShowing = state.Overhead || state.Hand != HandCode.Empty || session.View.Overhead;
 		bool pointing = hasLookPoint && presence > 0 && worthShowing;
 		float targetShare = pointing ? ShareClearOfMyAim() * presence : 0;
 		pinShare = Easing.Mix( pinShare, targetShare, Easing.ShareCovered( PinRate, Time.Delta ) );
@@ -100,7 +100,7 @@ public sealed partial class PresenceView
 		var pinOnScreen = session.Camera.PointToScreenNormal( lookPoint, out bool behindCamera );
 		if ( behindCamera ) return 0;
 		var screenSize = new Vector2( MathF.Max( 1, Screen.Width ), MathF.Max( 1, Screen.Height ) );
-		var myAim = BuildView.Overhead ? Mouse.Position / screenSize : new Vector2( .5f, .5f );
+		var myAim = session.View.Overhead ? Mouse.Position / screenSize : new Vector2( .5f, .5f );
 		var gap = pinOnScreen - myAim;
 		gap.x *= Screen.Aspect;
 		return Math.Clamp( (gap.Length - HiddenAimGap) / AimGapFade, 0, 1 );
@@ -138,12 +138,12 @@ public sealed partial class PresenceView
 		}
 		// On foot the name tags over the riders already do this.
 		NamePosition = Source.Rider.WorldPosition + Vector3.Up * NameHeight;
-		NameAlpha = BuildView.Overhead ? NameAlphaOverRider : 0;
+		NameAlpha = session.View.Overhead ? NameAlphaOverRider : 0;
 	}
 
 	void UpdateSightLine( bool pointingFromAbove )
 	{
-		float clearance = BuildView.Overhead ? SightClearanceOverhead : SightClearanceOnFoot;
+		float clearance = session.View.Overhead ? SightClearanceOverhead : SightClearanceOnFoot;
 		bool visible = pointingFromAbove && !droneTooClose && new Segment( droneEye, lookPoint ).DistanceTo( MyEye ) > clearance;
 		if ( !visible )
 		{

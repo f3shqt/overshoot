@@ -13,12 +13,15 @@ public sealed partial class Session : Component, Component.INetworkListener
 	public bool Busy { get; private set; }
 	public bool MenuOpen { get; private set; }
 	public bool Playing => !AtTitle && !Busy && !MenuOpen;
-	public bool Control => Playing && Builder.Current?.PaletteOpen != true && Radio.Current?.PanelOpen != true;
+	public bool Control => Playing && !Tools.Any( tool => tool.CapturesControl );
 	public Course Course { get; private set; }
 	public Rider Local { get; private set; }
 	public CameraComponent Camera { get; internal set; }
 	public Link Link { get; private set; }
 	internal Menu Menu { get; set; }
+	/// <summary>Innermost first, which is the order Escape closes them in.</summary>
+	internal IReadOnlyList<ITool> Tools { get; set; } = Array.Empty<ITool>();
+	public IBuildView View { get; internal set; } = OnFootView.Instance;
 
 	public string Notice { get; private set; } = "";
 	public float NoticeAge => sinceNotice;
@@ -83,7 +86,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 
 	void UpdateCursor()
 	{
-		bool overhead = BuildView.Overhead && !MenuOpen && !Busy;
+		bool overhead = View.Overhead && !MenuOpen && !Busy;
 		bool justWentOverhead = overhead && !wasOverhead;
 		bool menuShown = !Busy && (AtTitle || MenuOpen);
 		// While overhead the editor owns the mouse, so it is handed over once and then left alone.
@@ -100,19 +103,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 		if ( escapeBelongsToPlatform ) return;
 		Input.EscapePressed = false;
 		if ( AtTitle || MenuOpen ) Menu?.Back();
-		else if ( !TryCloseInnermostTool() ) OpenMenu();
-	}
-
-	static bool TryCloseInnermostTool()
-	{
-		if ( Builder.Current?.PaletteOpen == true ) Builder.Current.ClosePalette();
-		else if ( Radio.Current?.PanelOpen == true ) Radio.Current.ClosePanel();
-		else if ( Builder.Current?.Cancel() != true )
-		{
-			if ( !BuildView.Overhead ) return false;
-			OverheadEditor.Current?.Exit();
-		}
-		return true;
+		else if ( !Tools.Any( tool => tool.TryStepBack() ) ) OpenMenu();
 	}
 
 	public void Notify( string text )

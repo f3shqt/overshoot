@@ -8,7 +8,7 @@
 <root>
 	@if ( IsShown )
 	{
-		bool overhead = BuildView.Overhead, music = Radio.Current?.PanelOpen == true;
+		bool overhead = Session.View.Overhead, music = Radio.Current?.PanelOpen == true;
 		@if ( !overhead )
 		{
 			<NameTags />
@@ -47,6 +47,6 @@
 	protected override int BuildHash()
 	{
 		if ( !IsShown ) return 0;
-		return HashCode.Combine( Session.Control, BuildView.Overhead, Radio.Current?.PanelOpen, Session.Notice, NoticeVisible, Session.Hint );
+		return HashCode.Combine( Session.Control, Session.View.Overhead, Radio.Current?.PanelOpen, Session.Notice, NoticeVisible, Session.Hint );
 	}
 }

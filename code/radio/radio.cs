@@ -1,6 +1,6 @@
 namespace Overshoot;
 
-public sealed partial class Radio : Component
+public sealed partial class Radio : Component, ITool
 {
 	public const string MusicFolder = "overshoot/music";
 	const float SpeakerHeight = 10;
@@ -169,8 +169,6 @@ public sealed partial class Radio : Component
 		sharing.ReceiveTitles( slot, library );
 		MarkChanged();
 	}
-
-	public void Forget( int slot ) => Lobby?.Forget( slot );
 
 	void FollowPrivateMusic( double now )
 	{

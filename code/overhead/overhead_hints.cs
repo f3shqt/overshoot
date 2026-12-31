@@ -50,7 +50,7 @@ internal sealed class OverheadHints
 		"X" => Input.Pressed( "Delete" ),
 		"Shift" => Input.Down( "Run" ) && Input.Pressed( "Attack1" ),
 		"Click" => Input.Pressed( "Attack1" ),
-		"Drag" => Builder.Current?.Count > 1 && Input.Released( "Attack1" ),
+		"Drag" => Builder.Current?.IsDraggingLine == true && Input.Released( "Attack1" ),
 		_ => false
 	};
 }

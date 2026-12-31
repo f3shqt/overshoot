@@ -86,7 +86,7 @@ public sealed partial class Session
 		if ( !Host || AtTitle || FindGuest( connection ) is not { } guest ) return;
 		guests.Remove( guest );
 		// Stop the music first. The engine may already have removed the rider itself.
-		Radio.Current?.Forget( guest.Slot );
+		StopMusicFrom( guest.Slot );
 		foreach ( var rider in Scene.GetAll<Rider>().Where( rider => rider.Slot == guest.Slot ).ToArray() ) rider.GameObject.Destroy();
 		if ( guest.HasRider ) Notify( $"{guest.Name} left" );
 	}

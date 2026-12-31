@@ -5,7 +5,7 @@
 @namespace Overshoot
 @inherits Panel
 
-<root class="@(builder?.PaletteOpen == true || BuildView.Overhead ? "away" : "")">
+<root class="@(builder?.PaletteOpen == true || Overhead ? "away" : "")">
 	@if ( builder.IsValid() )
 	{
 		@for ( int i = 0; i < HotbarSlots.Count; i++ )
@@ -25,10 +25,11 @@
 @code
 {
 	Builder builder => Builder.Current;
+	static bool Overhead => Session.Current?.View.Overhead == true;
 
 	protected override int BuildHash()
 	{
 		if ( !builder.IsValid() ) return 0;
-		return HashCode.Combine( builder.HotbarHash, builder.LastSlot, builder.HoldsLastSlot, builder.PaletteOpen, BuildView.Overhead );
+		return HashCode.Combine( builder.HotbarHash, builder.LastSlot, builder.HoldsLastSlot, builder.PaletteOpen, Overhead );
 	}
 }

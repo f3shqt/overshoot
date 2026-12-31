@@ -5,7 +5,6 @@ public sealed partial class Session
 	const float BuildTimeoutSeconds = 30;
 	// The loading screen has to be up before the heavy work.
 	const int FramesBeforeBuild = 2;
-	const int MaxCancelSteps = 8;
 	const int HostSlot = 0;
 
 	sealed record ReadableSave( WorldFile File, CourseState State, bool RecoveredFromDamage );
@@ -223,10 +222,10 @@ public sealed partial class Session
 
 	void ClearWorld()
 	{
-		CloseTools();
+		foreach ( var tool in Tools ) tool.Close();
 		if ( Host && !AtTitle )
 			for ( int slot = 0; slot < Capacity; slot++ )
-				Radio.Current?.Forget( slot );
+				StopMusicFrom( slot );
 		guests.Clear();
 		changeFeed = null;
 		chunkJoiner = null;
@@ -241,13 +240,8 @@ public sealed partial class Session
 		Course = null;
 	}
 
-	static void CloseTools()
+	void StopMusicFrom( int slot )
 	{
-		Builder.Current?.ClosePalette();
-		for ( int step = 0; step < MaxCancelSteps && Builder.Current?.Cancel() == true; step++ ) { }
-		Radio.Current?.ClosePanel();
-		// Leave, not Exit: Exit first takes back a drop that is still being placed.
-		OverheadEditor.Current?.Leave();
-		BuildView.Reset();
+		if ( Link.IsValid() ) Link.GetComponent<RadioLink>()?.Forget( slot );
 	}
 }

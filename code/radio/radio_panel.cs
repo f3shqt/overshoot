@@ -18,6 +18,7 @@ public sealed partial class Radio
 	List<RadioRow> rows;
 
 	public bool PanelOpen { get; private set; }
+	public bool CapturesControl => PanelOpen;
 	public string Hint => timesOpened < OpensBeforeKeyIsKnown && CanOpen ? "E  Boombox" : "";
 	public int Revision { get; private set; }
 	public int Volume { get; private set; } = 35;
@@ -27,8 +28,8 @@ public sealed partial class Radio
 	IEnumerable<Rider> OtherRiders => Scene.GetAll<Rider>().Where( r => r.Slot != Slot ).OrderBy( r => r.Slot );
 	bool InLobby => lobby.IsValid();
 	bool Alone => !OtherRiders.Any();
-	bool CanOpen => Ready && Session.Control && !BuildView.Overhead && FindBoombox( Session.Local.AimedPieceId ) != null;
-	bool CanKeepOpen => Ready && Session.Playing && !BuildView.Overhead && SpeakerPoint( focusedCabinet ) is { } speaker &&
+	bool CanOpen => Ready && Session.Control && !Session.View.Overhead && FindBoombox( Session.Local.AimedPieceId ) != null;
+	bool CanKeepOpen => Ready && Session.Playing && !Session.View.Overhead && SpeakerPoint( focusedCabinet ) is { } speaker &&
 		(speaker - Session.Local.WorldPosition).Length <= PanelReach;
 
 	internal RadioGroup Playing => PrivateGroup ?? LobbyGroup;
@@ -144,6 +145,15 @@ public sealed partial class Radio
 		bool justOpened = RealTime.Now - openedAt < ToggleGapSeconds;
 		if ( PanelOpen && !justOpened ) ClosePanelNow();
 	}
+
+	public bool TryStepBack()
+	{
+		if ( !PanelOpen ) return false;
+		ClosePanel();
+		return true;
+	}
+
+	public void Close() => ClosePanel();
 
 	void ClosePanelNow()
 	{
