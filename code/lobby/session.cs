@@ -25,12 +25,14 @@ public sealed partial class Session : Component, Component.INetworkListener
 
 	public string Notice { get; private set; } = "";
 	public float NoticeAge => sinceNotice;
+	public string Hint => hints?.Shown ?? "";
 	public string Status { get; private set; } = "";
 	public string WorldName { get; private set; } = "";
 	public IEnumerable<string> Friends =>
 		Scene.GetAll<Rider>().Where( rider => rider != Local ).OrderBy( rider => rider.Slot ).Select( rider => rider.DisplayName );
 
 	readonly Game.Overlay platformOverlay = new();
+	HintBoard hints;
 	TimeUntil nextAutosave;
 	TimeSince sinceNotice;
 	bool wasOverhead;
@@ -49,7 +51,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 
 	protected override void OnStart()
 	{
-		hintMemory = HintFile.Load( HintPath );
+		hints = HintBoard.Load();
 		if ( Networking.IsClient ) Join();
 		else ShowTitle();
 	}
@@ -57,7 +59,8 @@ public sealed partial class Session : Component, Component.INetworkListener
 	protected override void OnUpdate()
 	{
 		UpdateCursor();
-		UpdateHint();
+		if ( Control ) hints.Show( Tools );
+		else hints.Clear();
 		if ( Busy )
 		{
 			AdvanceLoading();
