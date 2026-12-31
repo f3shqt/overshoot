@@ -24,8 +24,8 @@ public sealed partial class Builder : Component, ITool
 
 	public IReadOnlyList<Piece> PreviewPieces => bench.Planner.Plan?.Pieces ?? Array.Empty<Piece>();
 	public IReadOnlyCollection<int> Held => carriedIds ?? (IReadOnlyCollection<int>)selected;
-	public Vector3? BrushCentre => Tool != null ? brushCentre : null;
-	public float? BrushRadius => BrushCentre != null ? brushRadius : null;
+	public Vector3? BrushCentre => Tool != null ? brush.Centre : null;
+	public float? BrushRadius => BrushCentre != null ? brush.Radius : null;
 	/// <summary>Overhead only. Structures go on this height unless the mouse is on a part. Null for the ground.</summary>
 	public float? WorkHeight
 	{
@@ -35,6 +35,7 @@ public sealed partial class Builder : Component, ITool
 
 	readonly HotbarSlots hotbar = new();
 	readonly Workbench bench = new();
+	readonly GroundBrush brush;
 	readonly UndoHistory history = new();
 	Change pendingUndo;
 	bool wasOverhead;
@@ -42,7 +43,9 @@ public sealed partial class Builder : Component, ITool
 	Session session => bench.Session;
 	Course course => bench.Course;
 	PlacementPlanner planner => bench.Planner;
-	bool InGesture => dragging || boxing || painting;
+	bool InGesture => dragging || boxing || brush.InGesture;
+
+	public Builder() => brush = new( bench );
 
 	protected override void OnEnabled() => Current = this;
 
@@ -118,8 +121,14 @@ public sealed partial class Builder : Component, ITool
 	void UseHeldItem()
 	{
 		if ( EditTool ) EditUpdate();
-		else if ( Tool is GroundTool tool ) GroundUpdate( tool );
+		else if ( Tool is GroundTool tool ) PaintGround( tool );
 		else if ( InHand != null ) PlaceUpdate();
+	}
+
+	void PaintGround( GroundTool tool )
+	{
+		brush.Tool = tool;
+		brush.Update();
 	}
 
 	public void Assign( int slot, string key ) => hotbar.Assign( slot, key );
@@ -177,6 +186,7 @@ public sealed partial class Builder : Component, ITool
 
 	void LetGo()
 	{
+		brush.LetGo();
 		StopGesture();
 		carried = null;
 		carriedIds = null;
@@ -187,20 +197,19 @@ public sealed partial class Builder : Component, ITool
 	void Rest()
 	{
 		bench.Hint = "";
+		brush.Rest();
 		if ( InGesture ) StopGesture();
 		ClearPreview();
 	}
 
 	void StopGesture()
 	{
-		dragging = boxing = painting = false;
-		flattenHeight = null;
+		dragging = boxing = false;
 		bench.Count = 0;
 	}
 
 	void ClearPreview()
 	{
-		brushCentre = null;
 		bench.ClearPreview();
 	}
 
@@ -221,7 +230,7 @@ public sealed partial class Builder : Component, ITool
 		}
 		int step = Input.Pressed( "SlotNext" ) ? 1 : Input.Pressed( "SlotPrev" ) ? -1 : 0;
 		float wheel = session.View.Overhead ? 0 : Input.MouseWheel.y;
-		if ( wheel != 0 && Tool != null ) ResizeBrush( wheel > 0 ? WheelRadiusStep : -WheelRadiusStep );
+		if ( wheel != 0 && Tool != null ) brush.ResizeByWheel( wheel );
 		else if ( wheel != 0 && !dragging && carried == null ) step = wheel > 0 ? -1 : 1;
 		if ( step != 0 ) StepThroughSlots( step );
 	}
@@ -242,14 +251,14 @@ public sealed partial class Builder : Component, ITool
 	void OnCommitted( Change change )
 	{
 		if ( change == null || !session.Local.IsValid() || change.Author != session.Local.Slot ) return;
-		if ( change.Terrain.Length > 0 ) dabAnswerDue = 0;
+		if ( change.Terrain.Length > 0 ) brush.DabAnswered();
 		if ( pendingUndo != null && Editing.WriteSameRecords( pendingUndo, change ) )
 		{
 			pendingUndo = null;
 			return;
 		}
 		if ( change.Added.Length > 0 ) PlayClamp( change.Added[0].Position );
-		history.Add( change, stroke );
+		history.Add( change, brush.Stroke );
 	}
 
 	static void PlayClamp( Vector3 position )
