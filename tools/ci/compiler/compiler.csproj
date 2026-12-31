@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<AssemblyName>GameCompiler</AssemblyName>
+		<OutputPath>../../../.ci/compiler/</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../../../.ci/engine/engine/Sandbox.Engine/Sandbox.Engine.csproj" />
+	</ItemGroup>
+
+	<!-- The game has to compile against reference assemblies, or the test project cannot use the result. -->
+	<Target Name="CopyFrameworkReferences" AfterTargets="Build">
+		<ItemGroup>
+			<FrameworkReferenceAssembly Include="@(ReferencePath)" Condition="'%(ReferencePath.FrameworkReferenceName)' == 'Microsoft.NETCore.App'" />
+		</ItemGroup>
+		<Copy SourceFiles="@(FrameworkReferenceAssembly)" DestinationFolder="$(OutDir)framework" />
+	</Target>
+
+</Project>

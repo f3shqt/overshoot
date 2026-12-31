@@ -21,3 +21,7 @@ code/Properties/*
 
 # Exported / standalone games
 Exports/
+
+# Checks that run without the editor
+.ci/
+!tools/ci/**/*.csproj

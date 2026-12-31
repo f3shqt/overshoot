@@ -32,4 +32,7 @@ hit a jump, miss the roof, try again.
 
 Make a branch, push it and open a pull request, so two people never overwrite each other.
 
-Unit tests for the rules are in `UnitTests`. Run them from the solution s&box generates for the project.
+Every pull request, and every merge to `main`, compiles the game and runs the unit tests in `UnitTests`. To run the same check
+yourself, use `tools/ci/test.sh`. It needs the .NET 11 SDK but not s&box, and takes a few minutes the first time.
+
+The check compiles against the s&box source at the commit in `tools/ci/engine.commit`. Change that when s&box updates.
