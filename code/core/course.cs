@@ -2,7 +2,7 @@ namespace Overshoot;
 
 public sealed class Course
 {
-	public const int MaxPieces = 3000;
+	public const int MaxPieces = 10000000;
 	const float GridCell = 400, ColumnHalfHeight = 20000;
 	const float LowestTopAboveKillZ = 100;
 	const float DigFloorAboveKillZ = 120, DigFloorUnderSea = 100;
