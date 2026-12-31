@@ -30,7 +30,7 @@ public sealed partial class Session
 	string Commit( Change request, int author )
 	{
 		// Decode refuses longer lists, so they must never be sent out.
-		if ( request.Hidden.Length > Change.MaxScenery || request.Shown.Length > Change.MaxScenery ) return "Too many rocks at once";
+		if ( !request.Fits ) return "Too much at once";
 		if ( Course.Check( request, Bodies().ToArray() ) is { } problem ) return problem;
 		var change = Course.Number( request, author );
 		int revision = Course.Revision + 1;

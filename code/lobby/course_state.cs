@@ -5,7 +5,7 @@ namespace Overshoot;
 /// <summary>A whole course as plain data: what a save holds and what a late joiner is sent.</summary>
 public sealed class CourseState
 {
-	const byte Format = 2, FormatWithoutPartners = 1;
+	const byte Format = 3, FormatWithoutSettings = 2, FormatWithoutPartners = 1;
 	const int MaxId = 1 << 30, MaxGround = 1 << 20, MaxHidden = 1 << 16;
 	public string Preset { get; init; } = "";
 	public int Revision { get; init; }
@@ -54,7 +54,12 @@ public sealed class CourseState
 		{
 			using var r = new BinaryReader( new MemoryStream( raw ) );
 			byte format = r.ReadByte();
-			if ( format is not (Format or FormatWithoutPartners) ) return null;
+			Func<BinaryReader, Piece> read = format switch
+			{
+				Format => PieceRecord.Read, FormatWithoutSettings => PieceRecord.ReadWithoutSettings,
+				FormatWithoutPartners => PieceRecord.ReadWithoutPartner, _ => null
+			};
+			if ( read == null ) return null;
 			var preset = r.ReadString();
 			int revision = r.ReadInt32(), next = r.ReadInt32();
 			// Check each count against the bytes that are really there before allocating.
@@ -64,8 +69,8 @@ public sealed class CourseState
 				if ( n < 0 || n > limit || (long)n * size > raw.Length - r.BaseStream.Position ) throw new InvalidDataException();
 				return n;
 			}
-			var pieces = new Piece[Count( 1 << 16, PieceRecord.SizeWithoutPartner )];
-			for ( int i = 0; i < pieces.Length; i++ ) pieces[i] = format == Format ? PieceRecord.Read( r ) : PieceRecord.ReadWithoutPartner( r );
+			var pieces = new Piece[Count( 1 << 16, PieceRecord.SmallestSize )];
+			for ( int i = 0; i < pieces.Length; i++ ) pieces[i] = read( r );
 			var ground = new (int, short)[Count( MaxGround, 6 )];
 			for ( int i = 0; i < ground.Length; i++ ) ground[i] = (r.ReadInt32(), r.ReadInt16());
 			var hidden = new int[Count( MaxHidden, 4 )];
@@ -84,7 +89,7 @@ public sealed class CourseState
 		var kept = new Dictionary<int, Piece>();
 		foreach ( var p in Pieces )
 		{
-			if ( kept.Count >= Course.MaxPieces || p.Id < 1 || p.Id >= MaxId || p.Mount < 0 || p.Mount == p.Id || !PieceInfo.Known( p.Kind ) || !p.Finite ) continue;
+			if ( kept.Count >= Course.MaxPieces || p.Id < 1 || p.Id >= MaxId || p.Mount < 0 || p.Mount == p.Id || !PieceInfo.Known( p.Kind ) || !p.Info.Accepts( p.Settings ) || !p.Finite ) continue;
 			var q = p.Rotation;
 			if ( MathF.Abs( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1 ) > .01f || p.Position.Length > 1e6f ) continue;
 			var b = Solids.Bounds( p );

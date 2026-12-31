@@ -18,7 +18,7 @@
 					<div class="group">
 						<label class="kind">@name</label>
 						<div class="cells">
-							@foreach ( var item in BuildItem.All.Where( i => i.Group == name ) )
+							@foreach ( var item in BuildItem.In( name ) )
 							{
 								var key = item.Key;
 								<div id="@($"item-{key}")" class="cell @(drag == key ? "lifting" : B.HeldItem == key ? "held" : "")"

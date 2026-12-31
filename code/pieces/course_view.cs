@@ -16,9 +16,10 @@ public sealed class CourseView : Component
 	public bool Ready { get; private set; }
 
 	readonly Dictionary<int, GameObject> objects = new();
-	readonly Dictionary<int, PieceKind> kinds = new();
+	readonly Dictionary<int, PieceInfo> infos = new();
 	readonly Dictionary<int, GameObject> marks = new();
 	readonly HashSet<int> chosen = new();
+	GhostLook look;
 
 	public void Setup( Course course )
 	{
@@ -38,15 +39,25 @@ public sealed class CourseView : Component
 	public static int PieceOf( GameObject hit ) => hit.IsValid() ? hit.Components.GetInAncestorsOrSelf<PieceTag>()?.Piece ?? 0 : 0;
 
 	/// <summary>Outline exactly these parts. The set is remembered, so a part that moves keeps its outline.</summary>
-	public void Highlight( IEnumerable<int> ids )
+	public void Highlight( IEnumerable<int> ids, GhostLook look = GhostLook.Selected )
 	{
 		var next = ids == null ? new HashSet<int>() : ids.ToHashSet();
-		if ( next.SetEquals( chosen ) ) return;
+		if ( next.SetEquals( chosen ) && look == this.look ) return;
+		if ( look != this.look )
+			foreach ( int id in chosen ) Unmark( id );
+		this.look = look;
 		foreach ( int id in chosen )
 			if ( !next.Contains( id ) ) Unmark( id );
 		chosen.Clear();
 		chosen.UnionWith( next );
 		foreach ( int id in chosen ) Mark( id );
+	}
+
+	/// <summary>Draw parts another way than the course has them, until someone changes them or they are shown again.</summary>
+	public void Show( IEnumerable<Piece> pieces )
+	{
+		foreach ( var piece in pieces )
+			if ( objects.ContainsKey( piece.Id ) ) Put( piece );
 	}
 
 	void Follow( Change change )
@@ -61,7 +72,7 @@ public sealed class CourseView : Component
 	{
 		// A moved part keeps its object, and with it the speaker and anything else that found it. Static
 		// colliders take the new pose at once.
-		if ( objects.TryGetValue( piece.Id, out var go ) && go.IsValid() && kinds[piece.Id] == piece.Kind )
+		if ( objects.TryGetValue( piece.Id, out var go ) && go.IsValid() && infos[piece.Id] == piece.Info )
 		{
 			go.LocalTransform = piece.Pose;
 			go.Transform.ClearInterpolation();
@@ -69,14 +80,14 @@ public sealed class CourseView : Component
 		}
 		Drop( piece.Id );
 		objects[piece.Id] = PieceArt.Build( GameObject, piece );
-		kinds[piece.Id] = piece.Kind;
+		infos[piece.Id] = piece.Info;
 		if ( chosen.Contains( piece.Id ) ) Mark( piece.Id );
 	}
 
 	void Drop( int id )
 	{
 		Unmark( id );
-		kinds.Remove( id );
+		infos.Remove( id );
 		if ( !objects.Remove( id, out var go ) || !go.IsValid() ) return;
 		// Destroy waits for the end of the frame. Disabling takes the collision away now.
 		go.Enabled = false;
@@ -86,8 +97,8 @@ public sealed class CourseView : Component
 	void Mark( int id )
 	{
 		if ( marks.ContainsKey( id ) || ObjectOf( id ) is not { } go ) return;
-		var draw = PieceArt.Outline( go, kinds[id], false );
-		draw.Tint = PieceGhost.Lines( GhostLook.Selected );
+		var draw = PieceArt.Outline( go, infos[id], false );
+		draw.Tint = PieceGhost.Lines( look );
 		marks[id] = draw.GameObject;
 	}
 

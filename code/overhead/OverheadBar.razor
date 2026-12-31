@@ -36,20 +36,16 @@
 						<label>@tab</label>
 					</div>
 				}
-				@if ( hover != null )
-				{
-					<label class="called">@BuildItem.Find( hover )?.Name</label>
-				}
 			</div>
 			<div class="tray" @ref="tray">
 				<div class="parts">
-					@foreach ( var item in BuildItem.All.Where( i => i.Group == open ) )
+					@foreach ( var item in BuildItem.In( open ) )
 					{
 						var key = item.Key;
 						int slot = Slot( key );
-						<div class="part @(B.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )
-							onmouseover=@( () => hover = key ) onmouseout=@( () => Unhover( key ) )>
+						<div class="part @(B.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )>
 							<img src="@item.Image" />
+							<label>@item.Name</label>
 							@if ( slot >= 0 )
 							{
 								<label class="number">@(slot + 1)</label>
@@ -58,16 +54,17 @@
 					}
 				</div>
 				<div class="tools">
-					<div class="tool @(B.EditTool ? "held" : "")" onclick=@( () => Pick( "edit" ) )>
-						<img src="/ui/kit/build.png" />
-						<label>Select</label>
-					</div>
-					@foreach ( var item in BuildItem.All.Where( i => i.Tool != null ) )
+					@foreach ( var item in BuildItem.In( BuildItem.Tools ) )
 					{
 						var key = item.Key;
+						int slot = Slot( key );
 						<div class="tool @(B.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )>
 							<img src="@item.Image" />
 							<label>@item.Name</label>
+							@if ( slot >= 0 )
+							{
+								<label class="number">@(slot + 1)</label>
+							}
 						</div>
 					}
 				</div>
@@ -82,12 +79,13 @@
 
 @code
 {
-	static readonly (string Name, string Picture)[] Tabs = { ("Structure", "long_ramp"), ("Flags", "checkpoint_flag"), ("Movement", "boost_strip"), ("Extras", "boombox") };
+	static readonly (string Name, string Picture)[] Tabs =
+		Enum.GetNames<PieceGroup>().Select( group => (group, BuildItem.In( group ).First().Key) ).ToArray();
 	/// <summary>Stays as it was the next time the bar opens.</summary>
-	static string open = "Structure";
+	static string open = nameof( PieceGroup.Blocks );
 
 	Panel tabs, tray, friends;
-	string hover, followed;
+	string followed;
 
 	Builder B => Builder.Current;
 	OverheadEditor Editor => OverheadEditor.Current;
@@ -116,18 +114,12 @@
 	void Open( string tab )
 	{
 		open = tab;
-		hover = null;
 	}
 
 	void Drop()
 	{
 		if ( Editor?.Dropping == true ) Editor.Exit();
 		else Editor?.StartDropping();
-	}
-
-	void Unhover( string key )
-	{
-		if ( hover == key ) hover = null;
 	}
 
 	public override void Tick()
@@ -163,6 +155,6 @@
 			hash.Add( who.Rider.DisplayName );
 			hash.Add( who.Doing );
 		}
-		return HashCode.Combine( hash.ToHashCode(), B.HeldItem, open, hover, Editor?.Dropping );
+		return HashCode.Combine( hash.ToHashCode(), B.HeldItem, open, Editor?.Dropping );
 	}
 }

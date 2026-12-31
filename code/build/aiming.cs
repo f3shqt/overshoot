@@ -6,6 +6,7 @@ public sealed class Face
 	public Vector3 Normal { get; init; }
 	public float Offset { get; init; }
 	public Vector3[] Points { get; init; }
+	public Vector3 Middle => Points.Aggregate( ( a, b ) => a + b ) / Points.Length;
 
 	/// <summary>Extent of the face along one of its own axes.</summary>
 	public (float Low, float High) Span( Vector3 axis )
@@ -18,6 +19,25 @@ public sealed class Face
 			high = MathF.Max( high, d );
 		}
 		return (low, high);
+	}
+
+	/// <summary>The closest place on this face, straight up or down on a slope, for a part that reaches some way along
+	/// each axis.</summary>
+	public Vector3 Nearest( Vector3 point, Func<Vector3, float> reach = null )
+	{
+		float gap = Vector3.Dot( Normal, point ) - Offset;
+		point -= Normal.z > .1f ? Vector3.Up * (gap / Normal.z) : Normal * gap;
+		var across = MathF.Abs( Normal.z ) > .985f ? Vector3.Left : Vector3.Cross( Vector3.Up, Normal ).Normal;
+		foreach ( var axis in new[] { across, Vector3.Cross( Normal, across ).Normal } )
+		{
+			var (low, high) = Span( axis );
+			float half = (high - low) / 2, middle = low + half, margin = reach?.Invoke( axis ) ?? 0;
+			float off = Vector3.Dot( point, axis ) - middle;
+			// Too long for the face: it may hang over, but not by its middle.
+			float room = margin <= half + .1f ? MathF.Max( 0, half - margin ) : MathF.Abs( off ) < half - 1 ? half : 0;
+			point += axis * (Math.Clamp( off, -room, room ) - off);
+		}
+		return point;
 	}
 }
 
@@ -35,12 +55,12 @@ public readonly record struct Aim( bool Hit, Vector3 Point, Vector3 Normal, int 
 public static class Aiming
 {
 	const float Lowest = Ground.MinHeight - 900;
-	static readonly Dictionary<PieceKind, Face[][]> shapes = new();
+	static readonly Dictionary<PieceInfo, Face[][]> shapes = new();
 
-	public static Face[][] Shape( PieceKind kind )
+	public static Face[][] Shape( PieceInfo info )
 	{
-		if ( shapes.TryGetValue( kind, out var found ) ) return found;
-		return shapes[kind] = PieceInfo.Of( kind ).Hulls.Select( Faces ).ToArray();
+		if ( shapes.TryGetValue( info, out var found ) ) return found;
+		return shapes[info] = info.Hulls.Select( Faces ).ToArray();
 	}
 
 	static Face[] Faces( Vector3[] p )
@@ -57,11 +77,17 @@ public static class Aiming
 					bool above = p.Any( q => Vector3.Dot( n, q ) - d > .02f ), below = p.Any( q => Vector3.Dot( n, q ) - d < -.02f );
 					if ( above && below ) continue;
 					if ( above ) { n = -n; d = -d; }
-					if ( faces.Any( f => Vector3.Dot( f.Normal, n ) > .9999f ) ) continue;
+					// The two halves of a twisted side can be a fraction of a degree apart, and both count.
+					var corners = new[] { p[i], p[j], p[k] };
+					if ( faces.Any( f => corners.All( f.Points.Contains ) ) ) continue;
 					faces.Add( new Face { Normal = n, Offset = d, Points = p.Where( q => MathF.Abs( Vector3.Dot( n, q ) - d ) < .03f ).ToArray() } );
 				}
 		return faces.ToArray();
 	}
+
+	/// <summary>A point on this face of the hull is clear of the edges.</summary>
+	public static bool WellOn( Face[] hull, Face face, Vector3 point ) =>
+		hull.All( f => f == face || Vector3.Dot( f.Normal, point ) - f.Offset < -1 );
 
 	/// <summary>The nearest hull entered from outside. A ray that starts inside a hull passes through it.</summary>
 	static bool Enter( Piece piece, Vector3 from, Vector3 look, ref float nearest, out Face face )
@@ -70,7 +96,7 @@ public static class Aiming
 		var turn = piece.Rotation.Inverse;
 		var a = turn * (from - piece.Position);
 		var d = turn * look;
-		foreach ( var hull in Shape( piece.Kind ) )
+		foreach ( var hull in Shape( piece.Info ) )
 		{
 			float start = float.MinValue, end = float.MaxValue;
 			Face first = null;
@@ -165,7 +191,7 @@ public static class Aiming
 		{
 			if ( filter != null && !filter( piece ) ) continue;
 			var p = piece.Rotation.Inverse * (point - piece.Position);
-			if ( Shape( piece.Kind ).Any( hull => hull.All( f => Vector3.Dot( f.Normal, p ) < f.Offset - .1f ) ) ) return true;
+			if ( Shape( piece.Info ).Any( hull => hull.All( f => Vector3.Dot( f.Normal, p ) < f.Offset - .1f ) ) ) return true;
 		}
 		return false;
 	}

@@ -1,13 +1,12 @@
 namespace Overshoot;
 
-/// <summary>The local player's hands: the hotbar, the part or tool being held, and undo. Everything it does ends in
+/// <summary>The local player's hands: the hotbar and the part or tool being held. Everything it does ends in
 /// <see cref="Session.Submit"/>. Placing, editing and the ground brushes are in the other Builder files.</summary>
 public sealed partial class Builder : Component
 {
 	public static Builder Current { get; private set; }
 	public const int Slots = 9;
-	const string Edit = "edit", Saved = "overshoot/hotbar.json", Known = "overshoot/build-hints.json";
-	const int UndoLimit = 50;
+	const string Saved = "overshoot/hotbar.json", Known = "overshoot/build-hints.json";
 
 	/// <summary>Something is in hand.</summary>
 	public bool Building => HeldItem.Length > 0;
@@ -16,12 +15,15 @@ public sealed partial class Builder : Component
 	/// <summary>The hotbar slot last used, 0 to 8. It is only lit while <see cref="SlotActive"/>.</summary>
 	public int Slot { get; private set; }
 	public bool SlotActive => Building && HeldItem == hotbar[Slot];
-	/// <summary>Item key of what is in hand, "edit" for the edit tool, or empty.</summary>
+	/// <summary>Item key of what is in hand, or empty.</summary>
 	public string HeldItem { get; private set; } = "";
 	/// <summary>The part in hand, the brush in hand, or neither.</summary>
 	public PieceKind? InHand => BuildItem.Find( HeldItem )?.Kind;
 	public GroundTool? Tool => BuildItem.Find( HeldItem )?.Tool;
-	public bool EditTool => HeldItem == Edit;
+	public bool HoldsZone => InHand is PieceKind kind && PieceInfo.Of( kind ).Zone;
+	public bool EditTool => HeldItem == BuildItem.Remote;
+	/// <summary>The remote is set to delete whatever is clicked, instead of changing it.</summary>
+	public bool Deleting { get; private set; }
 	/// <summary>Nine item keys. Empty for a free slot.</summary>
 	public IReadOnlyList<string> Hotbar => hotbar;
 	/// <summary>Parts in the current drag, selection or carried set.</summary>
@@ -39,13 +41,11 @@ public sealed partial class Builder : Component
 	float? WorkPlane => BuildView.Overhead ? WorkHeight : null;
 
 	readonly string[] hotbar = BuildItem.Defaults.ToArray();
-	readonly List<(Change Change, int Stroke)> history = new();
 	Session session;
 	Course course;
-	Change undoing;
 	Hand hand;
 	GameObject previews;
-	readonly Dictionary<PieceKind, List<PieceGhost>> ghosts = new();
+	readonly Dictionary<PieceInfo, List<PieceGhost>> ghosts = new();
 	Sketch grid, ring;
 	(int, int, float, int, float) gridAt;
 	bool overhead;
@@ -55,6 +55,7 @@ public sealed partial class Builder : Component
 	protected override void OnStart()
 	{
 		LoadHotbar();
+		remembered = FileSystem.Data.ReadJsonOrDefault<Dictionary<string, ulong>>( Remembered, null ) ?? new();
 		learned = FileSystem.Data.ReadJsonOrDefault<Dictionary<string, int>>( Known, null ) ?? new();
 	}
 
@@ -73,7 +74,12 @@ public sealed partial class Builder : Component
 		{
 			var saved = FileSystem.Data.ReadJsonOrDefault<string[]>( Saved, null );
 			if ( saved == null || saved.Length != Slots ) return;
-			for ( int i = 0; i < Slots; i++ ) hotbar[i] = BuildItem.Find( saved[i] ) != null ? saved[i] : "";
+			for ( int i = 0; i < Slots; i++ )
+			{
+				bool retired = saved[i] != "" && BuildItem.Find( saved[i] ) == null;
+				if ( !retired ) hotbar[i] = saved[i];
+				else if ( saved.Contains( hotbar[i] ) ) hotbar[i] = "";
+			}
 		}
 		catch ( Exception e ) { Log.Warning( $"Hotbar not read: {e.Message}" ); }
 	}
@@ -111,12 +117,15 @@ public sealed partial class Builder : Component
 	public void Take( string key )
 	{
 		PaletteOpen = false;
-		if ( key != Edit && BuildItem.Find( key ) == null ) { PutAway(); return; }
+		ClosePanel();
+		if ( BuildItem.Find( key ) == null ) { PutAway(); return; }
 		Drop();
 		HeldItem = key;
 		int slot = Array.IndexOf( hotbar, key );
 		if ( slot >= 0 && hotbar[Slot] != key ) Slot = slot;
-		if ( BuildItem.Find( key )?.Kind is PieceKind kind ) hand = new( kind, Placing.Nearest( Ahead ) );
+		if ( BuildItem.Find( key )?.Kind is PieceKind kind )
+			hand = new( kind, Placing.Nearest( Ahead ), Settings: LastSettings( kind ) );
+		Deleting = false;
 	}
 
 	void TakeSlot( int slot, bool toggle )
@@ -129,6 +138,7 @@ public sealed partial class Builder : Component
 
 	public void PutAway()
 	{
+		ClosePanel();
 		Drop();
 		HeldItem = "";
 		Hint = "";
@@ -138,6 +148,7 @@ public sealed partial class Builder : Component
 	public bool Cancel()
 	{
 		if ( PaletteOpen ) { ClosePalette(); return true; }
+		if ( PanelOpen ) { ClosePanel(); return true; }
 		if ( StepBack() ) return true;
 		if ( !Building ) return false;
 		PutAway();
@@ -155,7 +166,8 @@ public sealed partial class Builder : Component
 	/// <summary>Forget everything half done.</summary>
 	void Drop()
 	{
-		dragging = boxing = painting = false;
+		dragging = boxing = painting = dragCarry = false;
+		grabbed = 0;
 		gateEnd = null;
 		linkFrom = 0;
 		carried = null;
@@ -195,9 +207,11 @@ public sealed partial class Builder : Component
 		if ( !session.IsValid() || course == null || !session.Playing || !session.Local.IsValid() || !View.IsValid() )
 		{
 			PaletteOpen = false;
+			ClosePanel();
 			Rest();
 			return;
 		}
+		SendNextBatch();
 		if ( overhead != BuildView.Overhead )
 		{
 			// A line begun from one view makes no sense in the other. The part itself stays in hand.
@@ -207,6 +221,8 @@ public sealed partial class Builder : Component
 		// From above, the overhead bar takes the palette's place.
 		if ( overhead ) PaletteOpen = false;
 		else if ( Radio.Current?.PanelOpen != true && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
+		if ( PanelOpen && !PaletteOpen && Input.Pressed( "BuildTool" ) ) { ClosePanel(); return; }
+		if ( PanelOpen ) { PanelUpdate(); return; }
 		if ( !session.Control ) { Rest(); return; }
 
 		Choose();
@@ -214,7 +230,9 @@ public sealed partial class Builder : Component
 		if ( !Building ) { Rest(); return; }
 		if ( BuildView.Free && Input.Pressed( "Attack2" ) )
 		{
-			if ( !StepBack() ) PutAway();
+			if ( StepBack() ) return;
+			if ( EditTool ) SwitchMode();
+			else PutAway();
 			return;
 		}
 		var item = BuildItem.Find( HeldItem );
@@ -228,7 +246,7 @@ public sealed partial class Builder : Component
 	void Rest()
 	{
 		Hint = "";
-		if ( dragging || painting || boxing ) { dragging = painting = boxing = false; flat = null; Count = 0; }
+		if ( dragging || painting || boxing ) { dragging = painting = boxing = false; grabbed = 0; flat = null; Count = 0; }
 		plan = null;
 		planKey = default;
 		brushAt = null;
@@ -247,8 +265,7 @@ public sealed partial class Builder : Component
 		if ( session?.Course == course ) return;
 		course = session?.Course;
 		PutAway();
-		history.Clear();
-		undoing = null;
+		ForgetEverything();
 	}
 
 	void Choose()
@@ -258,7 +275,7 @@ public sealed partial class Builder : Component
 		if ( Input.Pressed( "BuildTool" ) )
 		{
 			if ( EditTool ) PutAway();
-			else Take( Edit );
+			else Take( BuildItem.Remote );
 			return;
 		}
 		int step = Input.Pressed( "SlotNext" ) ? 1 : Input.Pressed( "SlotPrev" ) ? -1 : 0;
@@ -290,49 +307,6 @@ public sealed partial class Builder : Component
 	static string Join( params string[] parts ) => string.Join( "   ·   ", parts.Where( p => p.Length > 0 ) );
 	string Tips( params (string Key, string Text)[] tips ) => Join( tips.Where( t => learned.GetValueOrDefault( t.Key ) < Enough ).Select( t => t.Text ).ToArray() );
 
-	// ---- undo
-
-	void Accepted( Change change )
-	{
-		if ( change == null || !session.Local.IsValid() || change.Author != session.Local.Slot ) return;
-		if ( change.Terrain.Length > 0 ) dabWait = 0;
-		if ( undoing != null && Editing.Same( undoing, change ) ) { undoing = null; return; }
-		if ( change.Added.Length > 0 )
-		{
-			var sound = Sound.Play( "sounds/factory/clamp.sound", change.Added[0].Position );
-			if ( sound.IsValid() ) sound.Volume = .35f;
-		}
-		bool dab = change.Added.Length + change.Removed.Length + change.Hidden.Length == 0;
-		if ( dab && history.Count > 0 && history[^1].Stroke == stroke && Grading.Merge( history[^1].Change, change ) is { } whole )
-		{
-			history[^1] = (whole, stroke);
-			return;
-		}
-		history.Add( (change, dab ? stroke : -1) );
-		if ( history.Count > UndoLimit ) history.RemoveAt( 0 );
-	}
-
-	void Undo()
-	{
-		if ( dragging || boxing || painting || carried != null ) { StepBack(); return; }
-		if ( history.Count == 0 ) { session.Notify( "Nothing to undo" ); return; }
-		var back = history[^1].Change.Inverse();
-		history.RemoveAt( history.Count - 1 );
-		if ( back.Empty ) return;
-		if ( course.Check( back, session.Bodies().ToArray() ) is { } problem ) { session.Notify( $"Can't undo that. {problem}" ); return; }
-		undoing = back;
-		session.Submit( back );
-	}
-
-	/// <summary>Check with fresh positions and send. The host still has the last word.</summary>
-	bool Send( Change change )
-	{
-		if ( change == null || change.Empty ) return false;
-		if ( course.Check( change, session.Bodies().ToArray() ) is { } problem ) { session.Notify( problem ); return false; }
-		session.Submit( change );
-		return true;
-	}
-
 	// ---- previews
 
 	GameObject Previews
@@ -351,22 +325,22 @@ public sealed partial class Builder : Component
 
 	void ShowGhosts( IReadOnlyList<Piece> pieces, Func<int, GhostLook> look )
 	{
-		var used = new Dictionary<PieceKind, int>();
+		var used = new Dictionary<PieceInfo, int>();
 		var root = Previews;
 		for ( int i = 0; i < pieces.Count; i++ )
 		{
 			var p = pieces[i];
-			if ( !ghosts.TryGetValue( p.Kind, out var pool ) ) ghosts[p.Kind] = pool = new();
-			int n = used.GetValueOrDefault( p.Kind );
-			used[p.Kind] = n + 1;
-			if ( n == pool.Count ) pool.Add( PieceArt.Ghost( root, p.Kind ).GetComponent<PieceGhost>() );
+			if ( !ghosts.TryGetValue( p.Info, out var pool ) ) ghosts[p.Info] = pool = new();
+			int n = used.GetValueOrDefault( p.Info );
+			used[p.Info] = n + 1;
+			if ( n == pool.Count ) pool.Add( PieceArt.Ghost( root, p.Info ).GetComponent<PieceGhost>() );
 			var ghost = pool[n];
 			ghost.GameObject.Enabled = true;
 			ghost.Place( p.Position, p.Rotation );
 			ghost.Show( look( i ) );
 		}
-		foreach ( var (kind, pool) in ghosts )
-			for ( int i = used.GetValueOrDefault( kind ); i < pool.Count; i++ ) pool[i].GameObject.Enabled = false;
+		foreach ( var (info, pool) in ghosts )
+			for ( int i = used.GetValueOrDefault( info ); i < pool.Count; i++ ) pool[i].GameObject.Enabled = false;
 	}
 
 	void HideGhosts()

@@ -5,32 +5,8 @@ public static partial class PieceShapes
 {
 	// ---- Curved ramps ----
 
-	/// <summary>A ramp that starts level and steepens along a circle, with an optional ledge behind its lip.</summary>
-	public readonly record struct Curve( float Radius, float EndDegrees, float Width, float Ledge, int Segments )
+	static void Curved( Shell shell, Curve curve )
 	{
-		public float Run => Radius * MathF.Sin( EndDegrees * MathF.PI / 180 );
-		public float Rise => Radius * (1 - MathF.Cos( EndDegrees * MathF.PI / 180 ));
-		public Vector3 Size => new( Run + Ledge, Width, Rise );
-		public float Chord => 2 * Radius * MathF.Sin( EndDegrees * MathF.PI / 360 / Segments );
-
-		/// <summary>X and height of the riding surface at a segment's corner, from the middle of the part.</summary>
-		public Vector2 Corner( int i )
-		{
-			float angle = EndDegrees * MathF.PI / 180 * i / Segments;
-			return new( Radius * MathF.Sin( angle ) - Size.x / 2, Radius * (1 - MathF.Cos( angle )) );
-		}
-	}
-
-	public static readonly Curve QuarterPipeCurve = new( Radius: 150, EndDegrees: 90, Width: 200, Ledge: 50, Segments: 12 );
-	/// <summary>The angle and radius that turn a 100 inch run into a 50 inch rise.</summary>
-	public static readonly Curve KickerCurve = new( Radius: 125, EndDegrees: 53.130102f, Width: 100, Ledge: 0, Segments: 8 );
-
-	public static Facets QuarterPipe() => Curved( QuarterPipeCurve, chevrons: new[] { 34f, 82, 130, 178 } );
-	public static Facets Kicker() => Curved( KickerCurve, chevrons: new[] { 18f, 48, 78 } );
-
-	static Facets Curved( Curve curve, float[] chevrons )
-	{
-		var shell = new Shell();
 		float back = curve.Size.x / 2, y = curve.Width / 2, chord = curve.Chord, length = chord * curve.Segments;
 		bool wide = curve.Width > 150;
 
@@ -38,12 +14,15 @@ public static partial class PieceShapes
 		var deck = new Sheet();
 		for ( int i = 0; i < curve.Segments; i++ )
 			deck.Add( i >= curve.Segments / 2 ? MarineHigh : Kit.Marine, new[] { V( i * chord, -y ), V( (i + 1) * chord, -y ), V( (i + 1) * chord, y ), V( i * chord, y ) }, i );
-		float lane = y - (wide ? 24 : 16), paint = wide ? 10 : 7, tip = wide ? 22 : 13;
-		foreach ( float at in chevrons )
-		{
-			deck.Chevron( Kit.Gap, at + paint, 3, tip, lane );
-			deck.Chevron( Kit.Ivory, at, paint, tip, lane );
-		}
+		float side = wide ? 24 : 16, paint = wide ? 10 : 7, tip = wide ? 22 : 13;
+		var lanes = Spread( curve.Width - 2 * side, 200 );
+		float lane = (y - side) / lanes.Length;
+		foreach ( float at in wide ? Row( 34, 48, length ) : Row( 18, 30, length ) )
+			foreach ( float middle in lanes )
+			{
+				deck.Chevron( Kit.Gap, at + paint, 3, tip, lane, middle );
+				deck.Chevron( Kit.Ivory, at, paint, tip, lane, middle );
+			}
 		deck.Rect( Kit.Steel, 0, -y, 4, y );
 		deck.Rect( Kit.Steel, length - 5, -y, length, y );
 		foreach ( int s in new[] { -1, 1 } )
@@ -71,7 +50,6 @@ public static partial class PieceShapes
 		}
 		Side( shell, new Wall( new( back, 0, 0 ), Vector3.Left, Vector3.Up ), Rect( y, curve.Rise ), new Works { BayU = 50, BayV = 75, Margin = 5, Top = 5, Depth = 2, Bolt = 1.3f } );
 		Bottom( shell, Rect( back, y, -y ) );
-		return shell.Finish();
 	}
 
 	/// <summary>One upright slice of both sides under a curve.</summary>
@@ -97,13 +75,9 @@ public static partial class PieceShapes
 
 	// ---- Corner ramp ----
 
-	public static readonly Vector3 CornerRampSize = new( 150, 150, 75 );
-
-	/// <summary>Joins two long ramps round an outside corner. It climbs along +X and +Y to one high corner.</summary>
-	public static Facets CornerRamp()
+	static void CornerRamp( Shell shell, Vector3 size )
 	{
-		var shell = new Shell();
-		float half = CornerRampSize.x / 2, rise = CornerRampSize.z;
+		float half = size.x / 2, rise = size.z;
 		var works = new Works { BayU = 500, BayV = 500, Margin = 6, Top = 7, Depth = 2, Bolt = 1.6f };
 		Side( shell, new Wall( new( half, 0, 0 ), Vector3.Left, Vector3.Up ), new[] { V( -half, 0 ), V( half, 0 ), V( half, rise ) }, works );
 		Side( shell, new Wall( new( 0, half, 0 ), Vector3.Backward, Vector3.Up ), new[] { V( -half, 0 ), V( half, 0 ), V( -half, rise ) }, works );
@@ -115,17 +89,18 @@ public static partial class PieceShapes
 		forward.Emit( shell, p => new( p.x, p.y, Height( p.x ) ) );
 		var leftward = Slope( half, hipOnRight: false );
 		leftward.Emit( shell, p => new( -p.y, p.x, Height( p.x ) ) );
-		return shell.Finish();
 	}
 
 	static Sheet Slope( float half, bool hipOnRight )
 	{
 		int s = hipOnRight ? 1 : -1;
 		var deck = new Sheet( Kit.Frame, V( -half, -s * half ), V( half, s * half ), V( -half, s * half ) );
-		foreach ( float at in new[] { -58f, -24 } )
+		// The arrows fill the triangle, so they grow with it.
+		float k = half / 75;
+		foreach ( float at in new[] { -58 * k, -24 * k } )
 		{
-			deck.Chevron( Kit.Gap, at + 7, 3, 14, 34, s * 36 );
-			deck.Chevron( Kit.Ivory, at, 7, 14, 34, s * 36 );
+			deck.Chevron( Kit.Gap, at + 7 * k, 3 * k, 14 * k, 34 * k, s * 36 * k );
+			deck.Chevron( Kit.Ivory, at, 7 * k, 14 * k, 34 * k, s * 36 * k );
 		}
 		deck.Rect( Kit.Steel, -half, -half, -half + 4, half );
 		deck.Rect( Kit.Gap, -half + 4, -half, -half + 6, half );
@@ -139,67 +114,39 @@ public static partial class PieceShapes
 
 	// ---- Straight structures ----
 
-	public static readonly Vector3 PillarSize = new( 50, 50, 200 ), BeamSize = new( 200, 25, 25 ), WallSize = new( 200, 25, 100 ), SmallDeckSize = new( 100, 100, 25 );
-
-	public static Facets Pillar()
+	static void Pillar( Shell shell, Vector3 size )
 	{
 		const float cap = 14, taper = 9;
-		var shell = new Shell();
 		var flange = Sheet.Clipped( Rect( 25, 25, -25 ), 6 );
 		var column = Sheet.Clipped( Rect( 17, 17, -17 ), 9 );
-		float top = PillarSize.z;
+		float top = size.z;
 		Prism( shell, Kit.Frame, Kit.Steel, flange, 0, cap );
 		Prism( shell, Kit.Steel, Kit.Steel, flange, column, cap, cap + taper );
 		float low = cap + taper, high = top - cap - taper;
 		Prism( shell, Kit.Marine, Kit.Marine, column, low, high );
 		Prism( shell, Kit.Steel, Kit.Frame, column, flange, high, high + taper );
 		Prism( shell, Kit.Frame, Kit.Plate, flange, top - cap, top );
-		return shell.Finish();
 	}
 
 	/// <summary>A narrow line to balance along.</summary>
-	public static Facets Beam()
+	static void Beam( Shell shell, Vector3 size )
 	{
-		var shell = new Shell();
-		float x = BeamSize.x / 2, y = BeamSize.y / 2;
-		Box( shell, BeamSize, new Works { BayU = 50, BayV = 50, Margin = 4, Top = 4, Depth = 1.6f, Bolt = 0 } );
+		float x = size.x / 2, y = size.y / 2;
+		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 4, Top = 4, Depth = 1.6f, Bolt = 0 } );
 		var deck = new Sheet( Kit.Plate, Rect( x, y, -y ) );
 		for ( float at = -x + 12; at < x - 20; at += 25 ) deck.Chevron( Kit.Ivory, at, 4, 6, 5.5f );
 		Rails( deck, x, 6.5f, 7.5f, 10.5f, Kit.Amber );
 		foreach ( int s in new[] { -1, 1 } ) deck.Rect( Kit.Steel, s * (x - 4), -y, s * x, y );
-		deck.Emit( shell, p => new( p.x, p.y, BeamSize.z ) );
-		return shell.Finish();
+		deck.Emit( shell, p => new( p.x, p.y, size.z ) );
 	}
 
-	public static Facets WallPanel()
+	static void WallPanel( Shell shell, Vector3 size )
 	{
-		var shell = new Shell();
-		float x = WallSize.x / 2, y = WallSize.y / 2;
-		Box( shell, WallSize, new Works { BayU = 100, BayV = 50, Margin = 6, Top = 7, Depth = 2.4f, Bolt = 1.6f } );
+		float x = size.x / 2, y = size.y / 2;
+		Box( shell, size, new Works { BayU = 100, BayV = 50, Margin = 6, Top = 7, Depth = 2.4f, Bolt = 1.6f } );
 		var cap = new Sheet( Kit.Plate, Rect( x, y, -y ) );
 		Rails( cap, x, 7, 8, 10.5f, Kit.Amber );
-		cap.Emit( shell, p => new( p.x, p.y, WallSize.z ) );
-		return shell.Finish();
-	}
-
-	public static Facets SmallDeck()
-	{
-		var shell = new Shell();
-		float half = SmallDeckSize.x / 2;
-		Box( shell, SmallDeckSize, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.2f } );
-		var deck = new Sheet( Kit.Steel, Rect( half, half, -half ) );
-		deck.Rect( Kit.Gap, -46, -46, 46, 46 );
-		deck.Rect( Kit.Marine, -44, -44, 44, 44 );
-		deck.Rect( Kit.Gap, -36, -36, 36, 36 );
-		foreach ( int i in new[] { -1, 1 } )
-			foreach ( int j in new[] { -1, 1 } )
-			{
-				deck.Rect( i == j ? Kit.Plate : Facets.Shade( Kit.Plate, 6 ), i * .5f, j * .5f, i * 35, j * 35 );
-				deck.Rect( Kit.Ivory, i * 30, j * 30, i * 18, j * 26.5f );
-				deck.Rect( Kit.Ivory, i * 30, j * 30, i * 26.5f, j * 18 );
-			}
-		deck.Emit( shell, p => new( p.x, p.y, SmallDeckSize.z ) );
-		return shell.Finish();
+		cap.Emit( shell, p => new( p.x, p.y, size.z ) );
 	}
 
 	// ---- Checkpoint arch ----

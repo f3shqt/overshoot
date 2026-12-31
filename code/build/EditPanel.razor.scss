@@ -1,0 +1,63 @@
+@import "/ui/theme.scss";
+
+EditPanel {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	align-items: center;
+	justify-content: flex-end;
+	padding-right: 48px;
+	font-family: Roboto;
+	font-size: 16px;
+	font-weight: 500;
+	color: $text;
+	pointer-events: none;
+
+	label, img { pointer-events: none; }
+	&.open { pointer-events: all; }
+
+	.sheet {
+		flex-direction: column;
+		flex-shrink: 0;
+		width: 376px;
+		padding: 24px;
+		gap: 16px;
+		@include glass;
+		border-radius: 4px;
+		pointer-events: all;
+	}
+	.title { font-size: 28px; font-weight: 700; }
+
+	.types { flex-wrap: wrap; gap: 8px; }
+	.type {
+		// Three to a row, with a little room for rounding at other window sizes.
+		width: 102px;
+		height: 84px;
+		align-items: center;
+		justify-content: center;
+		background-color: $inset;
+		border: 2px solid transparent;
+		border-radius: 4px;
+		cursor: pointer;
+		pointer-events: all;
+
+		img { width: 96px; height: 72px; object-fit: contain; }
+		&:hover { border-color: $edge; }
+		&.held { border-color: $accent; background-color: $panel; }
+	}
+
+	.option { flex-direction: column; }
+	.caption { justify-content: space-between; }
+	.value { font-weight: 700; }
+	.problem { color: $bad; }
+
+	.actions { gap: 8px; }
+	.push {
+		@include action;
+		height: 40px;
+		flex-grow: 1;
+		padding: 0 8px;
+	}
+}

@@ -5,15 +5,13 @@ public enum GhostLook { Valid, Invalid, Selected }
 /// <summary>A preview made by <see cref="PieceArt.Ghost"/>. Moving it only sets a transform, and a repeated look costs nothing.</summary>
 public sealed class PieceGhost : Component
 {
-	public PieceKind Kind { get; private set; }
 	public GhostLook Look { get; private set; }
 	ModelRenderer glass, lines;
 
-	internal void Setup( PieceKind kind )
+	internal void Setup( PieceInfo info )
 	{
-		Kind = kind;
-		glass = PieceArt.GlassBody( GameObject, kind );
-		lines = PieceArt.Outline( GameObject, kind, true );
+		glass = PieceArt.GlassBody( GameObject, info );
+		lines = PieceArt.Outline( GameObject, info, true );
 		Tint();
 	}
 

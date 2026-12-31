@@ -39,8 +39,8 @@ internal sealed class ZoneMark
 		{
 			Vector3 a = path[i] + Vector3.Up * Clearance, b = path[i + 1] + Vector3.Up * Clearance;
 			line.Line( a, b, zone.Gate ? FlagZone.GateRadius : LineHalf );
-			wall.Wall( a, b, 0, FlagZone.Height );
-			if ( zone.Gate ) line.Wall( a, b, FlagZone.Height - TopLine, FlagZone.Height );
+			wall.Wall( a, b, 0, zone.Height );
+			if ( zone.Gate ) line.Wall( a, b, zone.Height - TopLine, zone.Height );
 		}
 		line.End( tint.WithAlpha( .85f ) );
 		wall.End( tint.WithAlpha( zone.Gate ? .16f : .07f ) );
@@ -51,8 +51,8 @@ internal sealed class ZoneMark
 	{
 		return Enumerable.Range( 0, RingSides + 1 ).Select( i =>
 		{
-			var p = zone.From + Rotation.FromYaw( i * 360f / RingSides ).Forward * FlagZone.RingRadius;
-			return ground.Solid( p ) ? p.WithZ( MathF.Max( p.z, MathF.Min( ground.HeightAt( p ), p.z + FlagZone.Height ) ) ) : p;
+			var p = zone.From + Rotation.FromYaw( i * 360f / RingSides ).Forward * zone.RingRadius;
+			return ground.Solid( p ) ? p.WithZ( MathF.Max( p.z, MathF.Min( ground.HeightAt( p ), p.z + zone.Height ) ) ) : p;
 		} ).ToArray();
 	}
 

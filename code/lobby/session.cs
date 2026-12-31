@@ -17,7 +17,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 	public bool MenuOpen { get; private set; }
 	public bool Playing => !AtTitle && !Busy && !MenuOpen;
 	/// <summary>The player has the keyboard and mouse: no menu, palette or boombox panel is open.</summary>
-	public bool Control => Playing && Builder.Current?.PaletteOpen != true && Radio.Current?.PanelOpen != true;
+	public bool Control => Playing && Builder.Current?.PaletteOpen != true && Builder.Current?.PanelOpen != true && Radio.Current?.PanelOpen != true;
 	/// <summary>The course being played, or the one behind the title.</summary>
 	public Course Course { get; private set; }
 	public Rider Local { get; private set; }

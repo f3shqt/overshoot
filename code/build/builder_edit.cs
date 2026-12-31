@@ -1,6 +1,7 @@
 namespace Overshoot;
 
-/// <summary>The edit tool: pick up, select, turn, copy and remove finished parts, and clear rocks.</summary>
+/// <summary>The remote: click a part to change it, drag to move it, or switch it over to delete. Also selects, copies
+/// and clears rocks.</summary>
 public sealed partial class Builder
 {
 	readonly HashSet<int> selected = new();
@@ -12,6 +13,13 @@ public sealed partial class Builder
 		set { carriedParts = value; carriedIds = value?.Select( p => p.Id ).ToArray(); }
 	}
 	bool copying, boxing, boxed;
+	/// <summary>The part the button went down on, and where the crosshair was then.</summary>
+	int grabbed;
+	Vector3 grabLook;
+	/// <summary>The set hangs from a button that is still held, and is put down when it is let go.</summary>
+	bool dragCarry;
+	/// <summary>How far the aim may wander before a click becomes a drag.</summary>
+	const float DragTurn = .03f;
 	int boxPiece;
 	Vector3 boxFrom;
 
@@ -19,9 +27,18 @@ public sealed partial class Builder
 	int Hovered()
 	{
 		var eye = Eye;
-		var aim = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach );
+		var aim = PointedAt( eye );
 		if ( AimedRock( out _, out float distance ) >= 0 && (!aim.Hit || distance < aim.Distance) ) return 0;
 		return aim.Piece;
+	}
+
+	/// <summary>Whatever is in sight. A zone only counts where nothing else is, because it often covers a whole course.</summary>
+	Aim PointedAt( Ray eye )
+	{
+		var aim = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach, p => !p.Info.Zone );
+		if ( aim.Piece != 0 || !ZoneBody.Visible ) return aim;
+		var zone = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach );
+		return zone.Piece != 0 ? zone : aim;
 	}
 
 	SceneTraceResult Traced()
@@ -46,8 +63,7 @@ public sealed partial class Builder
 		int rock = AimedRock( out _, out float distance );
 		if ( rock >= 0 )
 		{
-			var eye = Eye;
-			var aim = Aiming.Cast( course, eye.Position, eye.Forward, BuildView.Reach );
+			var aim = PointedAt( Eye );
 			if ( !aim.Hit || aim.Piece == 0 || distance < aim.Distance ) { if ( Send( new Change { Hidden = new[] { rock } } ) ) Learn( "rock" ); return; }
 		}
 		if ( Hovered() is var id and not 0 ) Remove( new[] { id } );
@@ -55,16 +71,14 @@ public sealed partial class Builder
 
 	void Remove( IEnumerable<int> ids )
 	{
-		var change = Editing.Remove( course, ids );
-		if ( change.Removed.Length > Change.MaxPieces ) session.Notify( "Too many pieces at once" );
-		else if ( Send( change ) ) Learn( "remove" );
+		if ( Send( Editing.Remove( course, ids ) ) ) Learn( "remove" );
 	}
 
 	void PickUp( IEnumerable<int> ids, bool copy )
 	{
 		var parts = course.WithMounted( ids ).ToArray();
 		if ( parts.Length == 0 ) return;
-		if ( parts.Length > Change.MaxPieces ) { session.Notify( "Too many pieces at once" ); return; }
+		if ( parts.Length > Change.MaxPieces ) { session.Notify( $"{Change.MaxPieces} parts is the most you can move at once" ); return; }
 		selected.Clear();
 		carried = parts;
 		Learn( copy ? "copy" : "move" );
@@ -72,6 +86,41 @@ public sealed partial class Builder
 		plan = null;
 		planKey = default;
 		hand = Editing.Root( parts ) is Piece root ? Editing.Holding( root ) : new( PieceKind.Block );
+	}
+
+	void SwitchMode()
+	{
+		Deleting = !Deleting;
+		selected.Clear();
+	}
+
+	int[] SelectionWith( int id ) => selected.Contains( id ) ? selected.ToArray() : new[] { id };
+
+	/// <summary>A click opens the panel. Pulling the crosshair away with the button down moves the part.</summary>
+	void Grab()
+	{
+		if ( course.Find( grabbed ) == null ) { grabbed = 0; return; }
+		var parts = SelectionWith( grabbed );
+		if ( !Input.Down( "Attack1" ) )
+		{
+			grabbed = 0;
+			OpenPanel( parts );
+		}
+		else if ( (Eye.Forward - grabLook).Length > DragTurn )
+		{
+			grabbed = 0;
+			PickUp( parts, false );
+			dragCarry = carried != null;
+			Learn( "drag" );
+		}
+	}
+
+	void DeleteAimed( int over )
+	{
+		if ( over == 0 ) { RemoveAimed(); return; }
+		Learn( "delete" );
+		Remove( SelectionWith( over ) );
+		selected.Clear();
 	}
 
 	void EditUpdate()
@@ -84,6 +133,7 @@ public sealed partial class Builder
 			session.Notify( "Someone changed that first" );
 		}
 		if ( carried != null ) { Carry(); return; }
+		if ( grabbed != 0 ) { Grab(); return; }
 
 		LinkUpdate();
 		int over = Hovered();
@@ -105,8 +155,13 @@ public sealed partial class Builder
 				boxPiece = over;
 				boxFrom = aim.Hit ? aim.Point : new Vector3( float.NaN );
 			}
+			else if ( Deleting ) DeleteAimed( over );
 			else if ( over == 0 ) selected.Clear();
-			else { PickUp( selected.Contains( over ) ? selected.ToArray() : new[] { over }, false ); return; }
+			else
+			{
+				grabbed = over;
+				grabLook = Eye.Forward;
+			}
 		}
 		else if ( Input.Pressed( "Duplicate" ) && (selected.Count > 0 || over != 0) )
 		{
@@ -119,14 +174,18 @@ public sealed partial class Builder
 			else RemoveAimed();
 		}
 
-		CourseView.Current?.Highlight( marks );
+		CourseView.Current?.Highlight( marks, Deleting ? GhostLook.Invalid : GhostLook.Selected );
 		Count = selected.Count;
 		if ( boxed && boxing ) Hint = $"{marks.Count} parts";
 		else if ( linkFrom != 0 ) Hint = FlagTip( over );
-		else if ( rock >= 0 ) Hint = Tips( ("rock", "X  Clear rock") );
+		else if ( rock >= 0 ) Hint = Tips( ("rock", Deleting ? "Click  Clear rock" : "X  Clear rock") );
 		else
 		{
-			var tips = selected.Count + over == 0 ? Tips( ("select", "Shift + drag  Select several") ) : Join( FlagTip( over ), Tips( ("move", "Click  Move"), ("copy", "C  Copy"), ("remove", "X  Remove") ) );
+			// Always there, so nobody has to remember how to delete.
+			var mode = Deleting ? "Right click to edit" : "Right click to delete";
+			var tips = selected.Count + over == 0 ? Join( Tips( ("select", "Shift + drag  Select several") ), mode )
+				: Deleting ? Join( Tips( ("delete", "Click  Delete") ), mode )
+				: Join( FlagTip( over ), Tips( ("change", "Click  Change"), ("drag", "Drag  Move"), ("copy", "C  Copy") ), mode );
 			Hint = selected.Count > 1 ? Join( $"{selected.Count} parts", tips ) : tips;
 		}
 	}
@@ -173,7 +232,7 @@ public sealed partial class Builder
 	void Carry()
 	{
 		var root = Editing.Root( carried );
-		if ( Input.Pressed( "Rotate" ) ) Rotate( root?.Info.Structure != false );
+		if ( Input.Pressed( "Rotate" ) ) Rotate( root?.Info.OnGrid != false );
 		if ( Input.Pressed( "Duplicate" ) ) { copying = true; planKey = default; }
 		if ( Input.Pressed( "Delete" ) )
 		{
@@ -185,8 +244,8 @@ public sealed partial class Builder
 		Count = carried.Length;
 
 		var skip = copying ? null : carried.Select( p => p.Id ).ToHashSet();
-		var aim = Aimed( Placing.Targets( root?.Kind ?? PieceKind.Block, skip ), root?.Info.Structure ?? carried.Any( p => p.Info.Structure ) );
-		if ( carried.Any( p => p.Info.Structure ) ) ShowGrid( aim );
+		var aim = Aimed( Placing.Targets( root?.Kind ?? PieceKind.Block, skip ), root?.Info.OnGrid ?? carried.Any( p => p.Info.OnGrid ) );
+		if ( carried.Any( p => p.Info.OnGrid ) ) ShowGrid( aim );
 		if ( !aim.Hit )
 		{
 			plan = null;
@@ -209,6 +268,14 @@ public sealed partial class Builder
 				}
 				planKey = key;
 			}
+		}
+		if ( dragCarry && !Input.Down( "Attack1" ) )
+		{
+			dragCarry = false;
+			if ( plan?.Problem != null ) session.Notify( plan.Problem );
+			else if ( plan?.Change != null && !plan.Pieces.SequenceEqual( carried ) ) Send( plan.Change );
+			Drop();
+			return;
 		}
 		if ( Click && plan != null )
 		{

@@ -31,6 +31,7 @@ public sealed class Bootstrap : Component
 		var session = root.AddComponent<Session>();
 		session.Camera = camera;
 		root.AddComponent<Builder>();
+		root.AddComponent<HeldRemote>();
 		root.AddComponent<OverheadEditor>();
 		root.AddComponent<Radio>();
 		var hud = Kit.Child( root, "HUD", Vector3.Zero, Rotation.Identity );

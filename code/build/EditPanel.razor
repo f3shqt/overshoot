@@ -1,0 +1,74 @@
+@* Which type is this part, and how big and strong should it be? *@
+@using System
+@using System.Linq
+@using Sandbox
+@using Sandbox.UI
+@namespace Overshoot
+@inherits Panel
+
+<root class="@(Open ? "open" : "")">
+	@if ( Open )
+	{
+		var info = PieceInfo.Of( B.PanelKind );
+		var family = PieceFamily.Of( B.PanelKind );
+		<div class="sheet">
+			<label class="title">@(B.PanelCount > 1 ? $"{B.PanelCount} {family.Name.ToLower()}s" : family.Name)</label>
+			@if ( family.Kinds.Count > 1 )
+			{
+				<div class="types">
+					@foreach ( var kind in family.Kinds )
+					{
+						var type = kind;
+						<div class="type @(B.IsType( type ) ? "held" : "")" @key="type" onclick=@( () => B.ChooseType( type ) )>
+							<img src="@BuildItem.Of( type ).Image" />
+						</div>
+					}
+				</div>
+			}
+			@foreach ( var choice in B.PanelOptions )
+			{
+				var option = choice;
+				<div class="option" @key="option.Setting">
+					<div class="caption"><label>@B.NameOf( option )</label><label class="value">@B.ValueOf( option )</label></div>
+					<SlideBar Filled=@( () => Open ? option.PartFor( B.PanelSettings ) : 0 ) Moved=@( ( float part ) => B.Slide( option.Setting, option.StepsAt( part ) ) ) LetGo=@( () => B.SendWanted() ) />
+				</div>
+			}
+			@if ( B.PanelProblem != null )
+			{
+				<label class="problem">@B.PanelProblem</label>
+			}
+			<div class="actions">
+				@if ( B.CanTurn )
+				{
+					<div class="push" onclick=@( () => B.TurnEdited( 1 ) )><label>Rotate</label></div>
+				}
+				@if ( info.Options.Count > 0 )
+				{
+					<div class="push @(B.AtStandard ? "disabled" : "")" onclick=@( () => B.ResetSettings() )><label>Reset</label></div>
+				}
+				@if ( !B.ChangingHand )
+				{
+					<div class="push" onclick=@( () => B.CopyEdited() )><label>Copy</label></div>
+					<div class="push" onclick=@( () => B.RemoveEdited() )><label>Delete</label></div>
+				}
+			</div>
+		</div>
+	}
+</root>
+
+@code
+{
+	Builder B => Builder.Current;
+	bool Open => B.IsValid() && B.PanelOpen;
+
+	protected override void OnMouseDown( MousePanelEvent e )
+	{
+		base.OnMouseDown( e );
+		if ( !Open || e.Target != this ) return;
+		if ( e.Button == "mouseleft" ) B.ClickPast( Session.Current.Camera.ScreenPixelToRay( Mouse.Position ) );
+		else if ( e.Button == "mouseright" ) B.ClosePanel();
+	}
+
+	protected override int BuildHash() =>
+		Open ? HashCode.Combine( B.PanelKind, B.IsType( B.PanelKind ), B.PanelSettings, B.AtStandard, B.PanelProblem, B.PanelCount, B.ChangingHand, HashCode.Combine( B.CanTurn, B.PanelOptions.Select( B.NameOf ).FirstOrDefault( name => name.EndsWith( "end" ) ) ) ) : 0;
+}

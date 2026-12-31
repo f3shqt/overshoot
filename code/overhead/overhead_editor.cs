@@ -449,7 +449,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 			float up = course.Ground.Solid( at ) ? level - course.Ground.HeightAt( at ) : level;
 			shown = $"Height {up:0}" + (shown.Length > 0 ? Between + shown : "");
 		}
-		else if ( builder.InHand is PieceKind kind && PieceInfo.Of( kind ).Structure ) shown += (shown.Length > 0 ? Between : "") + "Ctrl + wheel  Height";
+		else if ( builder.InHand is PieceKind kind && PieceInfo.Of( kind ).OnGrid ) shown += (shown.Length > 0 ? Between : "") + "Ctrl + wheel  Height";
 		Hint = lessons.Filter( shown );
 	}
 

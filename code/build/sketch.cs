@@ -32,6 +32,13 @@ public sealed class Sketch : Component
 		Quad( a - side, b - side, b + side, a + side );
 	}
 
+	public void Circle( Vector3 centre, float radius, float half )
+	{
+		const int Sides = 32;
+		Vector3 Point( int i ) => centre + Rotation.FromYaw( i * 360f / Sides ).Forward * radius;
+		for ( int i = 0; i < Sides; i++ ) Line( Point( i ), Point( i + 1 ), half );
+	}
+
 	/// <summary>An upright strip along a line, seen from both sides.</summary>
 	public void Wall( Vector3 a, Vector3 b, float low, float high )
 	{

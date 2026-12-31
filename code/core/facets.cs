@@ -113,6 +113,12 @@ public sealed class Facets
 		}
 	}
 
+	public void Stretch( Vector3 by )
+	{
+		for ( int i = 0; i < Vertices.Count; i++ )
+			Vertices[i] = Vertices[i] with { Position = Vertices[i].Position * by, Normal = (Vertices[i].Normal / by).Normal };
+	}
+
 	/// <summary>Constant upward normals keep sky and clouds free of lighting seams.</summary>
 	public void ConstantLight()
 	{

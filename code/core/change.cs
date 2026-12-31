@@ -19,8 +19,10 @@ public sealed class Change
 	/// <summary>Player slot that asked for it. Set by the host.</summary>
 	public int Author { get; set; } = -1;
 
-	const byte Format = 2;
+	const byte Format = 3;
 	public const int MaxPieces = 512, MaxTerrain = 4096, MaxScenery = 512;
+	/// <summary>Small enough for one message.</summary>
+	public bool Fits => Removed.Length <= MaxPieces && Added.Length <= MaxPieces && Hidden.Length <= MaxScenery && Shown.Length <= MaxScenery;
 	public bool Empty => Removed.Length + Added.Length + Terrain.Length + Hidden.Length + Shown.Length == 0;
 
 	public Change Inverse() => new()
@@ -28,6 +30,16 @@ public sealed class Change
 		Removed = Added, Added = Removed, Hidden = Shown, Shown = Hidden,
 		Terrain = Terrain.Select( t => new GroundEdit( t.Vertex, t.After, t.Before ) ).ToArray()
 	};
+
+	/// <summary>The same change in pieces that fit. Whatever is fixed to a part goes before that part does. A move has
+	/// to stay whole, because its parts would block each other halfway.</summary>
+	public IEnumerable<Change> Batches()
+	{
+		bool move = Removed.Length > 0 && Added.Length > 0;
+		if ( Fits || move ) return new[] { this };
+		return Removed.OrderBy( p => p.Mount == 0 ).Chunk( MaxPieces ).Select( some => new Change { Removed = some } )
+			.Concat( Added.Chunk( MaxPieces ).Select( some => new Change { Added = some } ) );
+	}
 
 	public byte[] Encode()
 	{
@@ -92,7 +104,7 @@ public sealed class Change
 			var piece = pieces[i] = PieceRecord.Read( r );
 			var turn = piece.Rotation;
 			float length = turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w;
-			if ( !PieceInfo.Known( piece.Kind ) || !piece.Finite || MathF.Abs( length - 1 ) > .01f ) return null;
+			if ( !PieceInfo.Known( piece.Kind ) || !piece.Info.Accepts( piece.Settings ) || !piece.Finite || MathF.Abs( length - 1 ) > .01f ) return null;
 		}
 		return pieces;
 	}

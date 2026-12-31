@@ -57,7 +57,8 @@ public sealed partial class Builder
 	FlagZone[] LinkPreview( Piece first )
 	{
 		var aim = Aimed( null );
-		return aim.Hit ? new[] { new FlagZone( first.Id, first.Kind, first.Position, course.Find( aim.Piece ) is { Info.Flag: true } flag ? flag.Position : aim.Point ) } : Array.Empty<FlagZone>();
+		var second = course.Find( aim.Piece ) is { Info.Flag: true } flag ? flag : first with { Position = aim.Point };
+		return aim.Hit ? new[] { FlagZone.Around( first, second ) } : Array.Empty<FlagZone>();
 	}
 
 	Piece? PreviewOrFinished( int id )

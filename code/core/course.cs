@@ -4,8 +4,8 @@ namespace Overshoot;
 /// Only <see cref="Session"/> calls Apply, on every machine in the same order.</summary>
 public sealed class Course
 {
-	public const int MaxPieces = 3000;
-	const float Bucket = 400;
+	/// <summary>Only a guard for saves and joining. Nobody should meet it while building.</summary>
+	public const int MaxPieces = 60000;
 	public WorldPreset Preset { get; }
 	public Ground Ground { get; }
 	public IReadOnlyDictionary<int, Piece> Pieces => pieces;
@@ -16,8 +16,7 @@ public sealed class Course
 	public event Action<Change> Applied;
 	readonly Dictionary<int, Piece> pieces = new();
 	readonly HashSet<int> hidden = new();
-	readonly Dictionary<(int, int), List<int>> grid = new();
-	readonly Dictionary<int, BBox> bounds = new();
+	readonly BoxIndex bounds = new();
 	FlagZone[] flagZones = Array.Empty<FlagZone>();
 
 	public Course( WorldPreset preset )
@@ -30,21 +29,7 @@ public sealed class Course
 	public IReadOnlyList<FlagZone> FlagZones => flagZones;
 	public BBox BoundsOf( int id ) => bounds[id];
 
-	static IEnumerable<(int, int)> Cells( BBox b )
-	{
-		for ( int x = (int)MathF.Floor( b.Mins.x / Bucket ); x <= (int)MathF.Floor( b.Maxs.x / Bucket ); x++ )
-			for ( int y = (int)MathF.Floor( b.Mins.y / Bucket ); y <= (int)MathF.Floor( b.Maxs.y / Bucket ); y++ )
-				yield return (x, y);
-	}
-
-	public IEnumerable<Piece> Near( BBox area )
-	{
-		var seen = new HashSet<int>();
-		foreach ( var cell in Cells( area ) )
-			if ( grid.TryGetValue( cell, out var list ) )
-				foreach ( int id in list )
-					if ( Solids.Touch( bounds[id], area ) && seen.Add( id ) ) yield return pieces[id];
-	}
+	public IEnumerable<Piece> Near( BBox area ) => bounds.Near( area ).Select( id => pieces[id] );
 
 	public IEnumerable<Piece> Near( Vector3 point, float radius ) => Near( BBox.FromPositionAndSize( point, radius * 2 ) );
 
@@ -73,6 +58,7 @@ public sealed class Course
 		var area = new BBox( new Vector3( at.x - Ground.Cell + 1, at.y - Ground.Cell + 1, -20000 ), new Vector3( at.x + Ground.Cell - 1, at.y + Ground.Cell - 1, 20000 ) );
 		foreach ( var p in Near( area ) )
 		{
+			if ( p.Info.Zone ) continue;
 			var b = bounds[p.Id];
 			if ( b.Maxs.z < now - 2 ) continue;
 			float under = Ground.HeightAt( (b.Mins.x + b.Maxs.x) / 2, (b.Mins.y + b.Maxs.y) / 2 );
@@ -87,8 +73,7 @@ public sealed class Course
 	public string Check( Change change, IReadOnlyList<BBox> bodies = null )
 	{
 		if ( change == null || change.Empty ) return "Nothing to change";
-		if ( change.Added.Length > Change.MaxPieces || change.Removed.Length > Change.MaxPieces ) return "Too many pieces at once";
-		if ( change.Terrain.Length > Change.MaxTerrain || change.Hidden.Length > Change.MaxScenery || change.Shown.Length > Change.MaxScenery ) return "Too much ground at once";
+		if ( change.Terrain.Length > Change.MaxTerrain ) return "Too much ground at once";
 		var gone = new HashSet<int>();
 		foreach ( var p in change.Removed )
 			if ( !pieces.TryGetValue( p.Id, out var live ) || live != p || !gone.Add( p.Id ) ) return "Someone changed that first";
@@ -97,31 +82,32 @@ public sealed class Course
 		foreach ( var p in change.Added )
 			if ( p.Id == 0 || p.Id >= NextId || !added.TryAdd( p.Id, p ) || p.Id > 0 && pieces.ContainsKey( p.Id ) && !gone.Contains( p.Id ) ) return "Someone changed that first";
 		bool Exists( int id ) => added.ContainsKey( id ) || pieces.ContainsKey( id ) && !gone.Contains( id );
+		bool KeepsShape( int id ) => added.TryGetValue( id, out var now ) && now.Info == pieces[id].Info;
 		if ( gone.Count > 0 )
 			foreach ( var p in pieces.Values )
-				if ( p.Mount != 0 && gone.Contains( p.Mount ) && !gone.Contains( p.Id ) && !added.ContainsKey( p.Mount ) ) return "Something is fixed to that";
+				if ( p.Mount != 0 && gone.Contains( p.Mount ) && !gone.Contains( p.Id ) && !KeepsShape( p.Mount ) ) return "Something is fixed to that";
 
 		var fresh = change.Added;
-		var boxes = fresh.Select( Solids.Bounds ).ToArray();
+		var passed = new BoxIndex();
 		for ( int i = 0; i < fresh.Length; i++ )
 		{
 			var p = fresh[i];
 			if ( p.Mount != 0 && (p.Mount == p.Id || !Exists( p.Mount )) ) return "Nothing to fix it to";
-			var b = boxes[i];
+			var b = Solids.Bounds( p );
 			float edge = Ground.Extent;
 			if ( b.Mins.x < -edge || b.Mins.y < -edge || b.Maxs.x > edge || b.Maxs.y > edge || b.Maxs.z > Preset.Ceiling ) return "Out of bounds";
 			if ( b.Maxs.z < Preset.KillZ + 100 ) return "Too low";
 			if ( p.Info.Structure && Buried( p ) ) return "Under the ground";
 			foreach ( var other in Near( b ) )
 				if ( !gone.Contains( other.Id ) && Clash( p, other ) ) return "Blocked";
-			for ( int j = 0; j < i; j++ )
-				if ( Solids.Touch( b, boxes[j] ) && Clash( p, fresh[j] ) ) return "Pieces overlap";
+			foreach ( int j in passed.Near( b ) )
+				if ( Clash( p, fresh[j] ) ) return "Pieces overlap";
+			passed.Add( i, b );
 			if ( bodies != null && p.Info.Blocks )
 				foreach ( var body in bodies )
 					if ( Solids.Overlap( p, body ) ) return "Someone is in the way";
 		}
 
-		if ( change.Terrain.Length > Change.MaxTerrain ) return "Too much ground at once";
 		var touched = new HashSet<int>();
 		foreach ( var t in change.Terrain )
 		{
@@ -154,6 +140,7 @@ public sealed class Course
 	static bool Clash( Piece a, Piece b )
 	{
 		if ( a.Mount == b.Id || b.Mount == a.Id ) return false;
+		if ( a.Info.Zone || b.Info.Zone ) return a with { Id = b.Id } == b;
 		// Plates are flush decals. Two plates may not stack, but a plate never blocks a structure.
 		if ( a.Info.Pad != b.Info.Pad ) return false;
 		return Solids.Overlap( a, b, a.Info.Pad ? 1.5f : .6f );
@@ -179,12 +166,7 @@ public sealed class Course
 		{
 			Drop( p.Id );
 			pieces[p.Id] = p;
-			var box = bounds[p.Id] = Solids.Bounds( p );
-			foreach ( var cell in Cells( box ) )
-			{
-				if ( !grid.TryGetValue( cell, out var list ) ) grid[cell] = list = new();
-				list.Add( p.Id );
-			}
+			bounds.Add( p.Id, Solids.Bounds( p ) );
 			NextId = Math.Max( NextId, p.Id + 1 );
 		}
 		foreach ( var t in change.Terrain ) Ground.Set( t.Vertex, t.After );
@@ -198,8 +180,6 @@ public sealed class Course
 	void Drop( int id )
 	{
 		if ( !pieces.Remove( id ) ) return;
-		foreach ( var cell in Cells( bounds[id] ) )
-			if ( grid.TryGetValue( cell, out var list ) ) list.Remove( id );
 		bounds.Remove( id );
 	}
 

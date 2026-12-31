@@ -7,10 +7,10 @@ public sealed class PresenceState
 {
 	/// <summary>More parts than this are shown as one box.</summary>
 	public const int MaxParts = 64;
-	public const int MaxBytes = 1400;
+	public const int MaxBytes = 2000;
 	/// <summary>Values of <see cref="Hand"/>. A part is its kind plus one.</summary>
 	public const byte Empty = 0, Brush = 100, Select = 200;
-	const byte Version = 1;
+	const byte Version = 2;
 	const float Grain = 16, Root = 1.41421356f;
 
 	public bool Overhead { get; init; }
@@ -21,7 +21,7 @@ public sealed class PresenceState
 	/// <summary>The point of the course they look or point at.</summary>
 	public Vector3? Look { get; init; }
 	public byte Hand { get; init; }
-	/// <summary>The preview, without IDs or mounts.</summary>
+	/// <summary>The preview, without IDs or mounts, and only the settings that show.</summary>
 	public Piece[] Parts { get; init; } = Array.Empty<Piece>();
 	/// <summary>Stands in for the preview when it has too many parts.</summary>
 	public BBox? Bulk { get; init; }
@@ -63,7 +63,7 @@ public sealed class PresenceState
 			var b = Solids.Bounds( p );
 			box = new BBox( Vector3.Min( box.Mins, b.Mins ), Vector3.Max( box.Maxs, b.Maxs ) );
 		}
-		return (Array.Empty<Piece>(), box, Math.Min( pieces.Count, Change.MaxPieces ));
+		return (Array.Empty<Piece>(), box, Math.Min( pieces.Count, Placing.Limit ));
 	}
 
 	// ---- bytes
@@ -95,6 +95,7 @@ public sealed class PresenceState
 		}
 		w.Write( (byte)Math.Min( Parts.Length, MaxParts ) );
 		foreach ( var p in Parts.Take( MaxParts ) ) Put( w, p );
+		PutSettings( w, Parts.Take( MaxParts ).Select( p => p.Settings.Shape ).ToArray() );
 		w.Write( (byte)Math.Min( Held.Length, MaxParts ) );
 		foreach ( int id in Held.Take( MaxParts ) ) w.Write7BitEncodedInt( id );
 		w.Flush();
@@ -130,7 +131,7 @@ public sealed class PresenceState
 				var low = Take( r );
 				var high = Take( r );
 				count = r.ReadUInt16();
-				if ( low.x > high.x || low.y > high.y || low.z > high.z || count is <= MaxParts or > Change.MaxPieces ) return null;
+				if ( low.x > high.x || low.y > high.y || low.z > high.z || count is <= MaxParts or > Placing.Limit ) return null;
 				bulk = new BBox( low, high );
 			}
 			Vector3? ring = null;
@@ -149,6 +150,7 @@ public sealed class PresenceState
 				if ( TakePiece( r ) is not Piece p ) return null;
 				parts[i] = p;
 			}
+			if ( !TakeSettings( r, parts ) ) return null;
 			if ( bulk == null ) count = n;
 			n = r.ReadByte();
 			if ( n > MaxParts ) return null;
@@ -162,6 +164,34 @@ public sealed class PresenceState
 	}
 
 	static bool Known( byte hand ) => hand is Empty or Select || hand < Brush && PieceInfo.Known( (PieceKind)(hand - 1) ) || hand >= Brush && hand - Brush <= (int)GroundTool.Restore;
+
+	/// <summary>Neighbours in a preview mostly share their settings, so each run is written once.</summary>
+	static void PutSettings( BinaryWriter w, PieceSettings[] settings )
+	{
+		for ( int start = 0, end; start < settings.Length; start = end )
+		{
+			end = start + 1;
+			while ( end < settings.Length && settings[end] == settings[start] ) end++;
+			w.Write( (byte)(end - start) );
+			w.Write7BitEncodedInt64( (long)settings[start].Packed );
+		}
+	}
+
+	static bool TakeSettings( BinaryReader r, Piece[] parts )
+	{
+		for ( int i = 0; i < parts.Length; )
+		{
+			int run = r.ReadByte();
+			var settings = new PieceSettings( (ulong)r.Read7BitEncodedInt64() );
+			if ( run == 0 || run > parts.Length - i ) return false;
+			for ( int end = i + run; i < end; i++ )
+			{
+				if ( !parts[i].Info.Accepts( settings ) ) return false;
+				parts[i] = parts[i] with { Settings = settings };
+			}
+		}
+		return true;
+	}
 
 	/// <summary>Three bytes an axis, in sixteenths of a unit.</summary>
 	static void Put( BinaryWriter w, Vector3 p )

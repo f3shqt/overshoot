@@ -10,6 +10,10 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 	const float StepDown = 18, TopSpeed = 4000;
 	/// <summary>Edges up to this height never cost speed.</summary>
 	const float Lip = 3;
+	const int MostSlides = 4;
+	/// <summary>How far a body can rest inside a surface.</summary>
+	const float Sunk = 1;
+	const float SlideGap = .05f;
 
 	readonly PadLatch latch = new();
 	Rider rider;
@@ -194,6 +198,12 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 		}
 		if ( Ride.Lost( intent, flat ) )
 		{
+			if ( !grounded && Slid( dt, out var end ) is var slid && Ride.Lost( slid, flat ) )
+			{
+				WorldPosition = now = end;
+				v.z = slid.z - Ride.Gravity * dt;
+				return slid.WithZ( 0 );
+			}
 			var want = intent.WithZ( 0 );
 			float path = want.Length * dt;
 			if ( Clear( feet, want, path + 6, grounded ) )
@@ -222,6 +232,29 @@ public sealed partial class RiderMove : Component, PlayerController.IEvents, ISc
 		}
 		else if ( v.z > 40 && Drop( now, 0, 8 ) > -8 ) v.z = 0; // Kicked up by an edge.
 		return flat;
+	}
+
+	/// <summary>Where the last step should have ended, and how fast, sliding along the surfaces in the way. The physics
+	/// step sometimes catches on the seam between two hulls of a surf bank. A sweep only meets their outsides.</summary>
+	Vector3 Slid( float dt, out Vector3 end )
+	{
+		Vector3 v = intent, slid = default;
+		end = feet;
+		for ( int i = 0; i < MostSlides && dt > 0; i++ )
+		{
+			var hit = pc.TraceBody( end, end + v * dt, 1, 1 );
+			if ( hit.StartedSolid )
+			{
+				end += hit.Normal * Sunk;
+				continue;
+			}
+			end = hit.EndPosition + hit.Normal * SlideGap;
+			if ( !hit.Hit ) return v;
+			v = Ride.Clip( v, hit.Normal );
+			dt *= 1 - hit.Fraction;
+			slid = v;
+		}
+		return slid;
 	}
 
 	/// <summary>Strips, jump pads, launch pads and rebound plates. True when they throw the rider off the ground.</summary>

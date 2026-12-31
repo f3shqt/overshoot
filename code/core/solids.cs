@@ -88,11 +88,13 @@ public static class Solids
 	public static bool Overlap( Piece a, Piece b, float skin = .6f )
 	{
 		if ( !Touch( Bounds( a ), Bounds( b ), -skin ) ) return false;
-		foreach ( var p in a.Info.Hulls )
+		var others = b.Info.Hulls.Select( hull => World( hull, b.Pose ) ).Select( hull => (Points: hull, Box: BBox.FromPoints( hull )) ).ToArray();
+		foreach ( var hull in a.Info.Hulls )
 		{
-			var x = World( p, a.Pose );
-			foreach ( var q in b.Info.Hulls )
-				if ( Overlap( x, World( q, b.Pose ), skin ) ) return true;
+			var points = World( hull, a.Pose );
+			var box = BBox.FromPoints( points );
+			foreach ( var other in others )
+				if ( Touch( box, other.Box, -skin ) && Overlap( points, other.Points, skin ) ) return true;
 		}
 		return false;
 	}
@@ -104,6 +106,27 @@ public static class Solids
 		foreach ( var hull in a.Info.Hulls )
 			if ( Overlap( World( hull, a.Pose ), corners, skin ) ) return true;
 		return false;
+	}
+
+	/// <summary>Whether the way from one point to another goes through a box.</summary>
+	public static bool Crosses( BBox box, Vector3 from, Vector3 to )
+	{
+		float start = 0, end = 1;
+		for ( int i = 0; i < 3; i++ )
+		{
+			float p = from[i], d = to[i] - p;
+			if ( MathF.Abs( d ) < 1e-5f )
+			{
+				if ( p < box.Mins[i] || p > box.Maxs[i] ) return false;
+				continue;
+			}
+			float t0 = (box.Mins[i] - p) / d, t1 = (box.Maxs[i] - p) / d;
+			if ( t0 > t1 ) (t0, t1) = (t1, t0);
+			start = MathF.Max( start, t0 );
+			end = MathF.Min( end, t1 );
+			if ( start > end ) return false;
+		}
+		return true;
 	}
 
 	public static bool Touch( BBox a, BBox b, float grow = 0 ) =>

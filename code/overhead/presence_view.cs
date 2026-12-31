@@ -16,16 +16,16 @@ public sealed class PresenceView : Component
 	/// <summary>A see-through part: a dark body with bright edges, so it is never mistaken for one's own preview.</summary>
 	sealed class Shape
 	{
-		public PieceKind Kind;
+		public PieceInfo Info;
 		public GameObject Root;
 		public ModelRenderer Body, Lines;
 
-		public Shape( GameObject parent, PieceKind kind )
+		public Shape( GameObject parent, PieceInfo info )
 		{
-			Kind = kind;
+			Info = info;
 			Root = Kit.Child( parent, "Friend preview", Vector3.Zero, Rotation.Identity );
-			Body = PieceArt.GlassBody( Root, kind );
-			Lines = PieceArt.Outline( Root, kind, true );
+			Body = PieceArt.GlassBody( Root, info );
+			Lines = PieceArt.Outline( Root, info, true );
 		}
 
 		public void Tint( Color colour, float body, float lines )
@@ -103,11 +103,11 @@ public sealed class PresenceView : Component
 		{
 			var p = parts[i];
 			bool fresh = i >= shapes.Count;
-			if ( fresh ) shapes.Add( new( GameObject, p.Kind ) );
-			else if ( shapes[i].Kind != p.Kind )
+			if ( fresh ) shapes.Add( new( GameObject, p.Info ) );
+			else if ( shapes[i].Info != p.Info )
 			{
 				shapes[i].Root.Destroy();
-				shapes[i] = new( GameObject, p.Kind );
+				shapes[i] = new( GameObject, p.Info );
 				fresh = true;
 			}
 			var root = shapes[i].Root;
@@ -122,11 +122,11 @@ public sealed class PresenceView : Component
 		for ( int i = parts.Length; i < shapes.Count; i++ ) shapes[i].Root.Enabled = false;
 
 		if ( state.Bulk is not BBox box ) { if ( bulk != null ) bulk.Root.Enabled = false; return; }
-		bulk ??= new( GameObject, PieceKind.Block );
+		bulk ??= new( GameObject, PieceInfo.Of( PieceKind.Block ) );
 		var size = box.Maxs - box.Mins;
 		bulk.Root.Enabled = true;
 		bulk.Root.WorldPosition = ((box.Mins + box.Maxs) / 2).WithZ( box.Mins.z );
-		bulk.Root.WorldScale = new Vector3( MathF.Max( 1, size.x ), MathF.Max( 1, size.y ), MathF.Max( 1, size.z ) ) / PieceInfo.Of( PieceKind.Block ).Size;
+		bulk.Root.WorldScale = new Vector3( MathF.Max( 1, size.x ), MathF.Max( 1, size.y ), MathF.Max( 1, size.z ) ) / bulk.Info.Size;
 		bulk.Tint( colour, .3f * strength, .95f * strength );
 	}
 
@@ -145,7 +145,7 @@ public sealed class PresenceView : Component
 		foreach ( int id in state.Held )
 		{
 			if ( held.ContainsKey( id ) || course.ObjectOf( id ) is not { } go || session.Course.Find( id ) is not Piece piece ) continue;
-			var mark = PieceArt.Outline( go, piece.Kind, false );
+			var mark = PieceArt.Outline( go, piece.Info, false );
 			mark.Tint = colour;
 			// A hair larger than my own outline, which may be on the same part.
 			mark.GameObject.LocalScale = Vector3.One * 1.012f;
@@ -281,7 +281,7 @@ public sealed class PresenceView : Component
 		foreach ( var p in change.Added.Take( PresenceState.MaxParts ) )
 		{
 			if ( flashes.Count >= PresenceState.MaxParts * 2 ) continue;
-			var shape = new Shape( GameObject, p.Kind );
+			var shape = new Shape( GameObject, p.Info );
 			shape.Root.WorldPosition = p.Position;
 			shape.Root.WorldRotation = p.Rotation;
 			shape.Root.WorldScale = Vector3.One * 1.006f;

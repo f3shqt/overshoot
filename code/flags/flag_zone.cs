@@ -1,10 +1,12 @@
 namespace Overshoot;
 
 /// <summary>Where a rider has to pass to hit a flag: a ring around one flag, or the gate between two partners.
-/// Id is the lowest flag ID in it.</summary>
-public readonly record struct FlagZone( int Id, PieceKind Kind, Vector3 From, Vector3 To )
+/// Id is the lowest flag ID in it. A gate is as high as its taller flag says.</summary>
+public readonly record struct FlagZone( int Id, PieceKind Kind, Vector3 From, Vector3 To, float RingRadius, float Height )
 {
-	public const float RingRadius = 75, GateRadius = 8, Height = 122;
+	/// <summary>How far across a ring is, and how high both kinds reach, until someone changes the flag.</summary>
+	public const float StandardRing = 150, StandardHeight = 122;
+	public const float GateRadius = 8;
 	public const float NarrowestGate = 80, WidestGate = 1200;
 
 	Vector3 Across => (To - From).WithZ( 0 );
@@ -20,7 +22,8 @@ public readonly record struct FlagZone( int Id, PieceKind Kind, Vector3 From, Ve
 	public static FlagZone[] Of( IEnumerable<Piece> pieces, Func<int, Piece?> find ) =>
 		pieces.Where( p => p.Info.Flag ).Select( flag => Around( flag, PartnerOf( flag, find ) ?? flag ) ).Distinct().ToArray();
 
-	static FlagZone Around( Piece a, Piece b ) => a.Id <= b.Id ? new( a.Id, a.Kind, a.Position, b.Position ) : Around( b, a );
+	public static FlagZone Around( Piece a, Piece b ) => a.Id > b.Id ? Around( b, a )
+		: new( a.Id, a.Kind, a.Position, b.Position, a.Value( PieceSetting.Size ) / 2, MathF.Max( a.Value( PieceSetting.Height ), b.Value( PieceSetting.Height ) ) );
 
 	/// <summary>Swept test of an upright body whose feet travel between two points.</summary>
 	public bool Touches( Vector3 feetFrom, Vector3 feetTo, float bodyRadius, float bodyHeight )

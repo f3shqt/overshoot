@@ -144,7 +144,7 @@ public sealed partial class RiderMove
 		var course = Course;
 		float top = MathF.Max( at.z, course.Ground.Solid( at ) ? course.Ground.HeightAt( at ) : at.z );
 		var column = new BBox( new Vector3( at.x - 16, at.y - 16, -20000 ), new Vector3( at.x + 16, at.y + 16, 20000 ) );
-		foreach ( var piece in course.Near( column ) ) top = MathF.Max( top, course.BoundsOf( piece.Id ).Maxs.z );
+		foreach ( var piece in course.Near( column ).Where( p => !p.Info.Zone ) ) top = MathF.Max( top, course.BoundsOf( piece.Id ).Maxs.z );
 		return at.WithZ( top + 2 );
 	}
 
@@ -179,7 +179,8 @@ public sealed partial class RiderMove
 		var course = Course;
 		if ( course == null ) return false;
 		var at = WorldPosition;
-		if ( at.z < course.Preset.KillZ || course.Preset.Water is float sea && at.z < sea - Sink )
+		bool fell = at.z < course.Preset.KillZ || course.Preset.Water is float sea && at.z < sea - Sink;
+		if ( EntersResetZone( course ) || fell )
 		{
 			Return();
 			return true;

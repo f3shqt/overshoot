@@ -3,45 +3,70 @@ namespace Overshoot;
 /// <summary>The one set of rules for strips, pads and plates.</summary>
 public static class Pads
 {
-	public const float StripGain = 240, StripFloor = 560, StripCap = 1800;
-	public const float LaunchFloor = 700, LaunchGain = 250, LaunchCap = 2400, LaunchLift = 330;
-	public const float JumpLift = 620;
+	public const float StripGain = 240, StripCap = 1800;
+	/// <summary>A strip treats anyone slower than this as if they were running.</summary>
+	const float StripBase = 320;
+	public const float LaunchFloor = 700, LaunchHeight = 68.0625f, JumpHeight = 240.25f;
+	const float LaunchGain = 250, LaunchCap = 2400;
 	public const float ReboundPush = 460, ReboundLift = 300;
+	/// <summary>Slower than this there is no direction of travel to push along.</summary>
+	const float Still = 40;
 
 	/// <summary>True for parts that throw the rider off the ground.</summary>
-	public static bool Launches( PieceKind kind ) => kind is PieceKind.JumpPad or PieceKind.LaunchPad or PieceKind.Rebound;
+	public static bool Launches( PieceKind kind ) => kind is PieceKind.JumpPad or PieceKind.LaunchPad or PieceKind.LaunchPadAnyWay or PieceKind.Rebound;
+
+	public static bool IsStrip( PieceKind kind ) => kind is PieceKind.BoostStrip or PieceKind.BoostStripAnyWay;
+
+	public static float LiftFor( float height ) => MathF.Sqrt( 2 * Ride.Gravity * height );
 
 	/// <summary>Velocity after one entry. Sideways speed is always kept and a faster approach is never slowed.</summary>
-	public static Vector3 Velocity( PieceKind kind, Rotation pose, Vector3 v )
+	public static Vector3 Velocity( Piece pad, Vector3 v )
 	{
-		var forward = pose.Forward;
-		var up = pose.Up;
-		float along = Vector3.Dot( v, forward ), out_ = Vector3.Dot( v, up );
-		switch ( kind )
+		var forward = pad.Rotation.Forward;
+		var up = pad.Rotation.Up;
+		switch ( pad.Kind )
 		{
-			case PieceKind.BoostStrip:
-			{
-				// Against the arrow a strip only takes the edge off. It never snaps the rider round.
-				float next = along < -60 ? along + StripGain : MathF.Max( StripFloor, along + StripGain );
-				next = MathF.Max( along, MathF.Min( StripCap, next ) );
-				return v + forward * (next - along);
-			}
-			case PieceKind.LaunchPad:
-			{
-				float next = MathF.Max( along, MathF.Min( LaunchCap, MathF.Max( LaunchFloor, along + LaunchGain ) ) );
-				return v + forward * (next - along) + up * (MathF.Max( LaunchLift, out_ ) - out_);
-			}
-			case PieceKind.JumpPad:
-				return v + up * (MathF.Max( JumpLift, out_ ) - out_);
+			case PieceKind.BoostStrip: return Boosted( v, forward, pad.Value( PieceSetting.Speed ) );
+			case PieceKind.BoostStripAnyWay: return Travel( v, up ) is Vector3 way ? Boosted( v, way, pad.Value( PieceSetting.Speed ) ) : v;
+			case PieceKind.JumpPad: return Lifted( v, up, pad.Value( PieceSetting.Throw ) );
+			case PieceKind.LaunchPad: return Lifted( Shoved( v, forward, pad.Value( PieceSetting.Speed ) ), up, pad.Value( PieceSetting.Throw ) );
+			case PieceKind.LaunchPadAnyWay:
+				return Lifted( Travel( v, up ) is Vector3 heading ? Shoved( v, heading, pad.Value( PieceSetting.Speed ) ) : v, up, pad.Value( PieceSetting.Throw ) );
 			case PieceKind.Rebound:
 			{
 				// Speed into the wall comes straight back out. The plate adds a little lift for the next catch.
-				float back = MathF.Max( ReboundPush, MathF.Abs( out_ ) );
-				var next = v + up * (back - out_);
+				float into = Vector3.Dot( v, up );
+				var next = v + up * (MathF.Max( ReboundPush, MathF.Abs( into ) ) - into);
 				return next.WithZ( MathF.Max( next.z, ReboundLift ) );
 			}
 			default: return v;
 		}
+	}
+
+	static Vector3? Travel( Vector3 v, Vector3 up )
+	{
+		var along = v - up * Vector3.Dot( v, up );
+		return along.Length < Still ? null : along.Normal;
+	}
+
+	static Vector3 Boosted( Vector3 v, Vector3 way, float gain )
+	{
+		float along = Vector3.Dot( v, way );
+		// Against the arrow a strip only takes the edge off. It never snaps the rider round.
+		float next = along < -60 ? along + gain : MathF.Max( StripBase, along ) + gain;
+		return v + way * (MathF.Max( along, MathF.Min( StripCap, next ) ) - along);
+	}
+
+	static Vector3 Shoved( Vector3 v, Vector3 way, float speed )
+	{
+		float along = Vector3.Dot( v, way );
+		return v + way * (MathF.Max( along, MathF.Min( LaunchCap, MathF.Max( speed, along + LaunchGain ) ) ) - along);
+	}
+
+	static Vector3 Lifted( Vector3 v, Vector3 up, float height )
+	{
+		float rising = Vector3.Dot( v, up );
+		return v + up * (MathF.Max( LiftFor( height ), rising ) - rising);
 	}
 
 	/// <summary>Swept contact between a moving box and a plate. Positions are the box centre.</summary>
@@ -58,22 +83,7 @@ public static class Pads
 		float height = Reach( pad.Rotation.Up );
 		var low = new Vector3( -size.x / 2 - grow.x, -size.y / 2 - grow.y, height - 14 );
 		var high = new Vector3( size.x / 2 + grow.x, size.y / 2 + grow.y, height + 5 );
-		float start = 0, end = 1;
-		for ( int i = 0; i < 3; i++ )
-		{
-			float p = a[i], d = b[i] - p;
-			if ( MathF.Abs( d ) < 1e-5f )
-			{
-				if ( p < low[i] || p > high[i] ) return false;
-				continue;
-			}
-			float t0 = (low[i] - p) / d, t1 = (high[i] - p) / d;
-			if ( t0 > t1 ) (t0, t1) = (t1, t0);
-			start = MathF.Max( start, t0 );
-			end = MathF.Min( end, t1 );
-			if ( start > end ) return false;
-		}
-		return true;
+		return Solids.Crosses( new BBox( low, high ), a, b );
 	}
 }
 
@@ -104,7 +114,7 @@ public sealed class PadLatch
 			bool fresh = !held.ContainsKey( pad.Id );
 			held[pad.Id] = Rearm;
 			if ( !fresh ) continue;
-			velocity = Pads.Velocity( pad.Kind, pad.Rotation, velocity );
+			velocity = Pads.Velocity( pad, velocity );
 			if ( !any || Pads.Launches( pad.Kind ) ) fired = pad.Kind;
 			any = true;
 		}

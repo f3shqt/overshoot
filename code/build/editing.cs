@@ -4,7 +4,7 @@ namespace Overshoot;
 /// so a set can be turned and stamped all day without drifting.</summary>
 public static class Editing
 {
-	public const int Limit = 256;
+	public const int Limit = Placing.Limit;
 
 	public static BBox Bounds( IReadOnlyList<Piece> parts )
 	{
@@ -30,16 +30,112 @@ public static class Editing
 		} ).ToArray();
 	}
 
+	/// <summary>The same part as another type, on the same spot.</summary>
+	public static Piece Retyped( Piece part, PieceKind kind ) =>
+		part with { Kind = kind, Settings = PieceInfo.Of( kind ).Converted( part.Info, part.Settings ) };
+
+	/// <summary>Corners that can stay put while a part changes size. The foot of a ramp comes first.</summary>
+	static readonly Vector3[] corners = { new( -1, -1, 0 ), new( -1, 1, 0 ), new( 1, -1, 0 ), new( 1, 1, 0 ) };
+
+	/// <summary>Every way to change these parts, with whatever is fixed to them. The best way comes first. These parts
+	/// lead every change, in this order.</summary>
+	public static IEnumerable<Change> Changed( Course course, IReadOnlyList<Piece> parts, Func<Piece, Piece> change ) =>
+		Ways( course, parts, change ).Select( steps => WithMounted( course, steps ) );
+
+	/// <summary>Runs of banks stay joined. Other structures grow away from one corner, so they stay on the grid.</summary>
+	static IEnumerable<IReadOnlyList<Runs.Step>> Ways( Course course, IReadOnlyList<Piece> parts, Func<Piece, Piece> change )
+	{
+		var corner = corners.Select( c => parts.Select( p => new Runs.Step( p, Lined( p, change( p ), c ) ) ).ToArray() );
+		if ( parts.Any( p => p.Info.Track == null ) ) return corner;
+		bool Alters( PieceSetting end ) => parts.Any( p => change( p ).Settings[end] != p.Settings[end] );
+		// The banks beyond an end that curves differently have to follow it. Otherwise the fewer that move, the better.
+		var runs = new[] { true, false }.Select( towardsEnd => (Steps: Runs.Rebuilt( course, parts, change, towardsEnd ), Kinks: Alters( towardsEnd ? PieceSetting.StartRise : PieceSetting.EndRise )) );
+		return runs.OrderBy( run => run.Kinks ).ThenBy( run => run.Steps.Count ).Select( run => run.Steps ).Concat( corner );
+	}
+
+	static Change WithMounted( Course course, IReadOnlyList<Runs.Step> steps )
+	{
+		var fixedTo = course.WithMounted( steps.Select( s => s.Before.Id ) ).Where( p => p.Mount != 0 ).ToLookup( p => p.Mount );
+		var carried = steps.SelectMany( s => fixedTo[s.Before.Id].Select( p => new Runs.Step( p, Carried( p, s.Before, s.After ) ) ) );
+		var all = steps.Concat( carried ).ToArray();
+		return new Change { Removed = all.Select( s => s.Before ).ToArray(), Added = all.Select( s => s.After ).ToArray() };
+	}
+
+	/// <summary>The changed part, moved so that a structure keeps this corner.</summary>
+	public static Piece Lined( Piece part, Piece changed, Vector3 corner )
+	{
+		if ( !changed.Info.OnGrid ) return changed;
+		return changed with { Position = part.Position - part.Rotation * ((changed.Info.Size - part.Info.Size) / 2 * corner) };
+	}
+
+	/// <summary>A plate or prop that stays on the same face of its host. It keeps its place in the world as far as the
+	/// face still reaches there.</summary>
+	static Piece Carried( Piece part, Piece host, Piece changed )
+	{
+		if ( host.Info == changed.Info ) return host.Pose == changed.Pose ? part : Follow( new[] { part }, host, changed )[0];
+		// A bank can swing round under its plates. Everything else stays where it is.
+		var tracks = (Old: host.Info.Track, New: changed.Info.Track);
+		var frame = tracks.New == null ? changed : host;
+		var toLocal = frame.Rotation.Inverse;
+		var up = toLocal * part.Rotation.Up;
+		var at = toLocal * (part.Position - frame.Position);
+		var faces = Aiming.Shape( changed.Info ).SelectMany( hull => hull, ( hull, face ) => (Hull: hull, Face: face) );
+		if ( tracks.New != null )
+		{
+			(at, var facing) = tracks.New.Matching( tracks.Old, at, up );
+			// Every slice has its own face, and only the nearest one that faces the right way is in the right place.
+			faces = faces.OrderBy( f => (f.Face.Nearest( at ) - at).Length + (1 - Vector3.Dot( f.Face.Normal, facing )) * tracks.New.Depth ).Take( 1 );
+		}
+		// Slices of a curve also have faces inside the part. The outermost one is the real one.
+		var (hull, face) = faces
+			.OrderByDescending( f => MathF.Round( Vector3.Dot( f.Face.Normal, up ), 3 ) ).ThenByDescending( f => MathF.Round( f.Face.Offset, 1 ) )
+			.ThenBy( f => (f.Face.Nearest( at ) - at).LengthSquared ).First();
+		var turn = part.Info.Pad ? Rotation.FromToRotation( up, face.Normal ) : Rotation.Identity;
+		var pose = turn * toLocal * part.Rotation;
+		var size = part.Info.Size / 2;
+		var place = face.Nearest( at, axis => MathF.Abs( Vector3.Dot( pose.Forward, axis ) ) * size.x + MathF.Abs( Vector3.Dot( pose.Left, axis ) ) * size.y );
+		// A triangle does not fill its own bounds.
+		for ( int i = 0; i < 20 && !Aiming.WellOn( hull, face, place ); i++ ) place = Vector3.Lerp( place, face.Middle, .2f );
+		return part with { Position = changed.Position + changed.Rotation * place, Rotation = (changed.Rotation * pose).Normal };
+	}
+
+	/// <summary>Turn steps in a full circle. Parts on the grid turn in quarters and stay on it, the rest in small steps.</summary>
+	public static int StepsRound( PieceInfo info ) => info.OnGrid ? 4 : 360 / (int)Placing.Degrees;
+
+	/// <summary>A part that points nowhere looks the same again after a quarter turn, or a half turn when it is long.</summary>
+	public static bool LooksTurned( Piece part, int steps )
+	{
+		var info = part.Info;
+		if ( !info.Directionless ) return true;
+		int degrees = steps * 360 / StepsRound( info ), alike = info.Size.x == info.Size.y ? 90 : 180;
+		return degrees % alike != 0;
+	}
+
+	public static Piece TurnedInPlace( Piece part, int steps )
+	{
+		if ( !part.Info.OnGrid )
+			return part with { Rotation = (Rotation.FromAxis( part.Rotation.Up, Placing.Degrees * steps ) * part.Rotation).Normal };
+		int quarter = Placing.QuarterOf( part.Rotation );
+		if ( quarter < 0 ) return part with { Rotation = (Placing.Quarter( steps ) * part.Rotation).Normal };
+		var turned = part with { Rotation = Placing.Quarter( quarter + steps ) };
+		if ( steps % 2 == 0 ) return turned;
+		// A side that is an odd number of grid squares long has its middle between two lines, the other does not.
+		float between = (part.Info.Size.x - part.Info.Size.y) / 2 % Placing.Grid;
+		var shift = new Vector3( -between, between, 0 ) * (quarter % 2 == 0 ? 1 : -1);
+		return turned with { Position = part.Position + shift };
+	}
+
 	public static Piece[] Shifted( IReadOnlyList<Piece> parts, Vector3 by ) => parts.Select( p => p with { Position = p.Position + by } ).ToArray();
 
 	/// <summary>Carry the whole set along with one of its parts.</summary>
 	public static Piece[] Follow( IReadOnlyList<Piece> parts, Piece root, Piece target )
 	{
+		Piece Taken( Piece p ) => p with { Position = target.Position, Rotation = target.Rotation, Settings = target.Settings };
 		int a = Placing.QuarterOf( root.Rotation ), b = Placing.QuarterOf( target.Rotation );
 		if ( a >= 0 && b >= 0 )
-			return Turned( parts, root.Position, b - a ).Select( p => p.Id == root.Id ? p with { Position = target.Position, Rotation = target.Rotation } : p with { Position = p.Position - root.Position + target.Position } ).ToArray();
+			return Turned( parts, root.Position, b - a ).Select( p => p.Id == root.Id ? Taken( p ) : p with { Position = p.Position - root.Position + target.Position } ).ToArray();
 		var turn = target.Rotation * root.Rotation.Inverse;
-		return parts.Select( p => p.Id == root.Id ? p with { Position = target.Position, Rotation = target.Rotation }
+		return parts.Select( p => p.Id == root.Id ? Taken( p )
 			: p with { Position = target.Position + turn * (p.Position - root.Position), Rotation = (turn * p.Rotation).Normal } ).ToArray();
 	}
 
@@ -62,16 +158,16 @@ public static class Editing
 	{
 		var forward = p.Rotation.Forward;
 		int facing = Placing.Nearest( forward );
-		if ( p.Info.Structure ) return new( p.Kind, facing );
+		if ( p.Info.OnGrid ) return new( p.Kind, facing, Fine: (int)MathF.Round( Placing.YawOf( Placing.Turn( forward, -facing ) ) / Placing.Degrees ), Settings: p.Settings );
 		if ( p.Info.Prop )
 		{
-			float yaw = MathF.Atan2( forward.y, forward.x ) * 180 / MathF.PI - (p.Kind == PieceKind.Boombox ? 180 : 0);
-			return new( p.Kind, 0, 0, (int)MathF.Round( yaw / Placing.Degrees ) );
+			float yaw = Placing.YawOf( forward ) - (p.Kind == PieceKind.Boombox ? 180 : 0);
+			return new( p.Kind, 0, 0, (int)MathF.Round( yaw / Placing.Degrees ), p.Settings );
 		}
 		var up = p.Rotation.Up;
 		var lead = Placing.Lead( up, facing );
 		float angle = MathF.Atan2( Vector3.Dot( Vector3.Cross( lead, forward ), up ), Vector3.Dot( lead, forward ) ) * 180 / MathF.PI;
-		return new( p.Kind, facing, 0, (int)MathF.Round( angle / Placing.Degrees ) );
+		return new( p.Kind, facing, 0, (int)MathF.Round( angle / Placing.Degrees ), p.Settings );
 	}
 
 	/// <summary>Where a carried set lands. Parts keep their IDs here. Use <see cref="Stamp"/> for the change.</summary>
@@ -82,10 +178,12 @@ public static class Editing
 		Piece[] result;
 		if ( Root( parts ) is Piece root )
 		{
-			var spot = Placing.At( course, aim, hand with { Kind = root.Kind }, skip );
+			var spot = Placing.At( course, aim, hand with { Kind = root.Kind, Settings = root.Settings }, skip );
 			problem = spot.Problem;
 			result = Follow( parts, root, spot.Piece );
-			if ( !root.Info.Structure )
+			var moved = result.First( p => p.Id == root.Id );
+			if ( moved.Info != root.Info ) result = parts.Zip( result, ( before, after ) => before.Mount == root.Id ? Carried( before, root, moved ) : after ).ToArray();
+			if ( !root.Info.OnGrid )
 				result = result.Select( p => p.Id == root.Id ? p with { Mount = spot.Piece.Mount } : p ).ToArray();
 			return result;
 		}
@@ -128,7 +226,7 @@ public static class Editing
 		for ( int i = 0; i < result.Length; i++ )
 		{
 			var p = result[i];
-			if ( p.Info.Structure || p.Mount != 0 && ids.Contains( p.Mount ) ) continue;
+			if ( p.Info.OnGrid || p.Mount != 0 && ids.Contains( p.Mount ) ) continue;
 			int? mount = Placing.Support( course, p, q => copy || !ids.Contains( q.Id ) );
 			if ( mount == null ) problem ??= "Nothing to fix it to";
 			result[i] = p with { Mount = mount ?? 0 };
@@ -147,15 +245,21 @@ public static class Editing
 
 	public static Change Remove( Course course, IEnumerable<int> ids ) => new() { Removed = course.WithMounted( ids ).ToArray() };
 
-	/// <summary>Everything whose footprint touches a rectangle on the map, at any height.</summary>
+	/// <summary>Everything whose footprint touches a rectangle on the map, at any height. Zones are often larger than
+	/// the course above them, so they have to be inside it.</summary>
 	public static List<int> Range( Course course, Vector3 a, Vector3 b )
 	{
 		var low = Vector3.Min( a, b ).WithZ( -20000 );
 		var high = Vector3.Max( a, b ).WithZ( 20000 );
-		return course.Near( new BBox( low, high ) ).Select( p => p.Id ).Take( Limit ).ToList();
+		bool Inside( BBox part ) => part.Mins.x >= low.x && part.Mins.y >= low.y && part.Maxs.x <= high.x && part.Maxs.y <= high.y;
+		return course.Near( new BBox( low, high ) ).Where( p => !p.Info.Zone || Inside( course.BoundsOf( p.Id ) ) ).Select( p => p.Id ).Take( Limit ).ToList();
 	}
 
-	/// <summary>True when two changes write the same records.</summary>
-	public static bool Same( Change a, Change b ) => a.Removed.SequenceEqual( b.Removed ) && a.Added.SequenceEqual( b.Added ) &&
-		a.Terrain.SequenceEqual( b.Terrain ) && a.Hidden.SequenceEqual( b.Hidden ) && a.Shown.SequenceEqual( b.Shown );
+	/// <summary>True when the host accepted this request. New parts have been numbered in between.</summary>
+	public static bool Answers( Change request, Change accepted )
+	{
+		static Piece Unnumbered( Piece p ) => p with { Id = 0, Mount = 0, Partner = 0 };
+		return request.Removed.SequenceEqual( accepted.Removed ) && request.Added.Select( Unnumbered ).SequenceEqual( accepted.Added.Select( Unnumbered ) ) &&
+			request.Terrain.SequenceEqual( accepted.Terrain ) && request.Hidden.SequenceEqual( accepted.Hidden ) && request.Shown.SequenceEqual( accepted.Shown );
+	}
 }

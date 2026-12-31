@@ -15,6 +15,7 @@ public sealed partial class Builder
 	}
 
 	Plan plan;
+	Aim lastAim;
 	PlanKey planKey;
 	TimeUntil recheck;
 	bool dragging;
@@ -35,16 +36,17 @@ public sealed partial class Builder
 
 	void PlaceUpdate()
 	{
-		var info = PieceInfo.Of( hand.Kind );
+		var info = hand.Info;
 		if ( Input.Pressed( "Duplicate" ) && !dragging && Hovered() is var id and not 0 )
 		{
-			Take( Edit );
+			Take( BuildItem.Remote );
 			PickUp( new[] { id }, true );
 			return;
 		}
+		if ( Input.Pressed( "Use" ) && !dragging && CanChangeHand && !AimsAtBoombox ) { OpenPanelForHand(); return; }
 		if ( Input.Pressed( "Delete" ) && !dragging ) RemoveAimed();
 		if ( info.Flag && !dragging ) LinkUpdate();
-		if ( Input.Pressed( "Rotate" ) && !dragging ) Rotate( info.Structure );
+		if ( Input.Pressed( "Rotate" ) && !dragging ) Rotate( info.OnGrid );
 
 		if ( dragging )
 		{
@@ -53,8 +55,8 @@ public sealed partial class Builder
 		}
 		else
 		{
-			var aim = Aimed( Placing.Targets( hand.Kind ), info.Structure );
-			if ( info.Structure ) ShowGrid( aim );
+			var aim = Aimed( Placing.Targets( hand.Kind ), info.OnGrid );
+			if ( info.OnGrid ) ShowGrid( aim );
 			else grid?.Hide();
 			if ( !aim.Hit )
 			{
@@ -72,6 +74,7 @@ public sealed partial class Builder
 					planKey = key;
 					dragFrom = spot;
 					dragPoint = aim.Point;
+					lastAim = aim;
 					if ( !same ) Consider( new[] { spot } );
 				}
 			}
@@ -93,17 +96,20 @@ public sealed partial class Builder
 			Consider( DragSpots() );
 			if ( plan.Change != null )
 			{
-				if ( Send( plan.Change ) && plan.Pieces.Length > 1 ) Learn( info.Flag ? "gate" : "line" );
+				bool drawn = plan.Pieces.Length > 1 || plan.Pieces[0].Settings != hand.Settings;
+				if ( Send( plan.Change ) && drawn ) Learn( info.Flag ? "gate" : info.Zone ? "zone" : "line" );
 			}
 			else if ( plan.Problem != null ) session.Notify( plan.Problem );
 			planKey = default;
 		}
 
-		bool lines = !info.Prop && info.Kind != PieceKind.BankedTurn;
 		Hint = dragging && Count > 1 ? $"{Count} parts"
 			: linkFrom != 0 ? FlagTip( 0 )
-			: plan?.Problem ?? Tips( ("rotate", "R  Rotate"), ("line", lines ? "Drag for a line" : ""), ("gate", info.Flag ? "Drag for a gate" : "") );
+			: plan?.Problem ?? Tips( ("hand", CanChangeHand ? "E  Change" : ""), ("rotate", "R  Rotate"), ("line", !info.Prop && !info.Zone ? "Drag for a line" : ""), ("zone", info.Zone ? "Drag to draw its size" : ""), ("gate", info.Flag ? "Drag for a gate" : "") );
 	}
+
+	/// <summary>The same key plays music there.</summary>
+	bool AimsAtBoombox => course.Find( session.Local.AimPiece )?.Kind == PieceKind.Boombox;
 
 	/// <summary>The parts of the current drag, the first one first.</summary>
 	IReadOnlyList<Spot> DragSpots() => gateEnd is Spot end ? FlagPairs.Planted( dragFrom, end ) : Placing.Fill( course, dragFrom, dragCount.X, dragCount.Y );

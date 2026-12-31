@@ -1,6 +1,7 @@
 @import "/ui/theme.scss";
 
-VolumeBar {
+SlideBar {
+	width: 100%;
 	position: relative;
 	height: 32px;
 	align-items: center;

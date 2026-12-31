@@ -24,7 +24,7 @@ public sealed class FlagView : Component
 
 	void Paint( int flag, bool reached )
 	{
-		var model = reached ? PieceArt.ReachedCheckpoint : PieceArt.ModelFor( PieceKind.CheckpointFlag );
+		var model = reached ? PieceArt.ReachedCheckpoint : PieceArt.ModelFor( PieceInfo.Of( PieceKind.CheckpointFlag ) );
 		Dress( flag, model );
 		if ( course.Find( flag ) is Piece piece && FlagZone.PartnerOf( piece, course.Find ) is Piece partner ) Dress( partner.Id, model );
 	}

@@ -3,7 +3,11 @@ namespace Overshoot;
 /// <summary>The part in hand. Facing is the quarter the player looked along when they took it. Quarters and
 /// Fine count presses of R from whatever direction the surface suggests, so a ramp aimed at a ramp continues it
 /// and two presses make it come back down.</summary>
-public readonly record struct Hand( PieceKind Kind, int Facing = 0, int Quarters = 0, int Fine = 0 );
+public readonly record struct Hand( PieceKind Kind, int Facing = 0, int Quarters = 0, int Fine = 0, PieceSettings Settings = default )
+{
+	public PieceInfo Info => PieceInfo.Of( Kind, Settings );
+	public Piece NewPiece( Vector3 position, Rotation rotation, int mount = 0 ) => new( -1, Kind, position, rotation, mount, Settings: Settings );
+}
 
 /// <summary>Where one part would go. Problem is null, or a few words for the player.</summary>
 public readonly record struct Spot( Piece Piece, string Problem = null )
@@ -14,8 +18,11 @@ public readonly record struct Spot( Piece Piece, string Problem = null )
 /// <summary>All the snapping rules. Records in, records out.</summary>
 public static class Placing
 {
-	public const float Grid = 50, Layer = 25, Degrees = 15;
-	public const int Limit = 128;
+	public const float Grid = 50, Layer = 25, ZoneGrid = 100, Degrees = 15;
+	/// <summary>The least upward part of a normal that props still stand on.</summary>
+	public const float LevelEnough = .9f;
+	/// <summary>Most parts in one drag or selection.</summary>
+	public const int Limit = 4096;
 
 	// ---- quarter turns, exact so that rebuilt parts land on the same numbers ----
 
@@ -42,10 +49,15 @@ public static class Placing
 		return -1;
 	}
 
-	public static int Nearest( Vector3 look ) => Wrap( (int)MathF.Round( MathF.Atan2( look.y, look.x ) / (MathF.PI / 2) ) );
+	public static float YawOf( Vector3 way ) => MathF.Atan2( way.y, way.x ) * 180 / MathF.PI;
+	public static int Nearest( Vector3 look ) => Wrap( (int)MathF.Round( YawOf( look ) / 90 ) );
 
-	/// <summary>Centre of a span so that its ends land on grid lines, for any size.</summary>
-	public static float Snap( float v, float size, float line = 0 ) => MathF.Round( (v - size / 2 - line) / Grid ) * Grid + line + size / 2;
+	/// <summary>Centre of a span so that its ends land on grid lines, for any size. Thin parts also fit between two lines.</summary>
+	public static float Snap( float v, float size, float line = 0 )
+	{
+		float step = MathF.Min( Grid, size );
+		return MathF.Round( (v - size / 2 - line) / step ) * step + line + size / 2;
+	}
 
 	static Vector2 Footprint( PieceInfo info, int q ) => Wrap( q ) % 2 == 0 ? new( info.Size.x, info.Size.y ) : new( info.Size.y, info.Size.x );
 
@@ -54,13 +66,42 @@ public static class Placing
 
 	public static Spot At( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip = null )
 	{
-		var info = PieceInfo.Of( hand.Kind );
-		return info.Structure ? Structure( course, aim, hand, skip ) : info.Pad ? Pad( course, aim, hand, skip ) : Prop( aim, hand );
+		var info = hand.Info;
+		return info.Track != null ? InRun( course, aim, hand, skip ) : info.Structure ? Structure( course, aim, hand, skip ) : info.Zone ? Zone( aim, hand ) : info.Pad ? Pad( course, aim, hand, skip ) : Prop( aim, hand );
 	}
 
 	/// <summary>What a part in hand can rest on. Structures look straight through plates and props.</summary>
 	public static Func<Piece, bool> Targets( PieceKind kind, IReadOnlySet<int> skip = null ) => p =>
-		(p.Info.Structure || kind == PieceKind.BoostStrip && p.Kind == kind) && skip?.Contains( p.Id ) != true;
+		(p.Info.Structure || Pads.IsStrip( kind ) && Pads.IsStrip( p.Kind )) && skip?.Contains( p.Id ) != true;
+
+	// ---- zones ----
+
+	/// <summary>On the ground, on a part, or on the overhead working plane.</summary>
+	static Spot Zone( Aim aim, Hand hand )
+	{
+		int turn = Wrap( hand.Facing + hand.Quarters );
+		var size = Footprint( hand.Info, turn );
+		return new( hand.NewPiece( new( Snap( aim.Point.x, size.x ), Snap( aim.Point.y, size.y ), aim.Point.z ), Quarter( turn ) ) );
+	}
+
+	/// <summary>A zone drawn from corner to corner, counted in squares of the zone grid.</summary>
+	static Piece Drawn( Piece first, int x, int y )
+	{
+		int Steps( PieceSetting side, int squares ) => first.Info.Option( side ).Nearest( MathF.Max( 1, Math.Abs( squares ) ) * ZoneGrid );
+		var middle = first.Position + first.Rotation * (new Vector3( x, y, 0 ) * ZoneGrid / 2);
+		return first with { Position = middle, Settings = first.Settings.With( PieceSetting.Length, Steps( PieceSetting.Length, x ) ).With( PieceSetting.Width, Steps( PieceSetting.Width, y ) ) };
+	}
+
+	// ---- surf banks ----
+
+	/// <summary>Aimed at another bank it carries on the run. Anywhere else it starts like a straight one would, and bends from there.</summary>
+	static Spot InRun( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip )
+	{
+		if ( hand.Quarters == 0 && course.Find( aim.Piece ) is { Info.Track: not null } host )
+			return new( Runs.Extended( course, host, hand.NewPiece( default, Rotation.Identity ), aim.Point, skip ) );
+		var straight = Structure( course, aim, hand with { Settings = hand.Settings.Straight }, skip ).Piece;
+		return new( Runs.Bent( straight, hand.Settings, hand.Fine * Degrees ) );
+	}
 
 	// ---- structures ----
 
@@ -68,18 +109,15 @@ public static class Placing
 	readonly record struct Port( Vector3 At, float Width );
 
 	static bool Sloped( PieceInfo info ) => info.Rise > 0;
-	static bool Bank( PieceInfo info ) => info.Rise > info.Size.x;
+	/// <summary>Too steep to walk up. These go side by side sooner than end to end.</summary>
+	static bool Bank( PieceInfo info ) => info.Rise >= info.Size.x * .75f;
+	static bool Corner( PieceInfo info ) => info.Kind == PieceKind.CornerRamp;
+	static bool Walkable( PieceInfo info ) => Sloped( info ) && !Bank( info );
 
 	static Port PortOf( PieceInfo info, int side, bool lowEdge = false )
 	{
 		float a = info.Size.x / 2, b = info.Size.y / 2;
-		if ( info.Kind == PieceKind.BankedTurn )
-		{
-			float middle = (BankedTurn.Inner + BankedTurn.Outer) / 2;
-			if ( side == 2 ) return new( new( -a, b - middle, 0 ), BankedTurn.Outer - BankedTurn.Inner );
-			if ( side == 1 ) return new( new( middle - a, b, 0 ), BankedTurn.Outer - BankedTurn.Inner );
-			return side == 0 ? new( new( a, 0, 0 ), info.Size.y ) : new( new( 0, -b, 0 ), info.Size.x );
-		}
+		if ( Corner( info ) && lowEdge ) return side == 0 ? new( new( a, -b, 0 ), info.Size.y ) : new( new( -a, b, 0 ), info.Size.x );
 		if ( Sloped( info ) )
 		{
 			if ( side == 0 ) return new( new( a, 0, info.Rise ), info.Size.y );
@@ -99,22 +137,22 @@ public static class Placing
 		return Math.Clamp( MathF.Round( (aimed - odd) / Grid ) * Grid + odd, -room, room );
 	}
 
-	static Piece Join( Piece host, int hostQuarter, int side, PieceInfo mine, int turn, Vector3 aimed, bool lowEdge = false )
+	static Piece Join( Piece host, int hostQuarter, int side, Hand mine, int turn, Vector3 aimed, bool lowEdge = false )
 	{
 		int facing = Wrap( hostQuarter + side );
 		var theirs = PortOf( host.Info, side, lowEdge );
-		var ours = PortOf( mine, Wrap( facing + 2 - turn ), lowEdge );
+		var ours = PortOf( mine.Info, Wrap( facing + 2 - turn ), lowEdge );
 		var edge = host.Position + Turn( theirs.At, hostQuarter );
 		var along = Way( facing + 1 );
 		float slide = lowEdge ? 0 : Slide( theirs.Width, ours.Width, Vector3.Dot( aimed - edge, along ) );
-		return new Piece( -1, mine.Kind, edge + along * slide - Turn( ours.At, turn ), Quarter( turn ) );
+		return mine.NewPiece( edge + along * slide - Turn( ours.At, turn ), Quarter( turn ) );
 	}
 
 	/// <summary>Against a side at the aimed layer, counted from the foot of the part aimed at.</summary>
-	static Piece Beside( Piece host, int hostQuarter, int side, PieceInfo mine, int turn, Vector3 aimed )
+	static Piece Beside( Piece host, int hostQuarter, int side, Hand mine, int turn, Vector3 aimed )
 	{
 		var p = Join( host, hostQuarter, side, mine, turn, aimed );
-		float step = MathF.Min( Grid, MathF.Max( Layer, mine.Size.z ) );
+		float step = MathF.Min( Grid, MathF.Max( Layer, mine.Info.Size.z ) );
 		float up = MathF.Max( 0, MathF.Floor( (aimed.z - host.Position.z + .01f) / step ) * step );
 		return p with { Position = p.Position.WithZ( host.Position.z + up ) };
 	}
@@ -123,35 +161,33 @@ public static class Placing
 
 	static Spot Structure( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip )
 	{
-		var mine = PieceInfo.Of( hand.Kind );
+		var mine = hand.Info;
 		int turn = Wrap( hand.Facing + hand.Quarters );
 		if ( aim.Piece == 0 || course.Find( aim.Piece ) is not Piece host )
 		{
 			var size = Footprint( mine, turn );
 			var at = new Vector3( Snap( aim.Point.x, size.x ), Snap( aim.Point.y, size.y ), 0 );
-			return new( new Piece( -1, hand.Kind, at.WithZ( aim.Air ? aim.Point.z : Level( course.Ground, mine, at, turn ) ), Quarter( turn ) ) );
+			return new( hand.NewPiece( at.WithZ( aim.Air ? aim.Point.z : Level( course.Ground, mine, at, turn ) ), Quarter( turn ) ) );
 		}
 		int hq = QuarterOf( host.Rotation );
 		var theirs = host.Info;
-		if ( hq < 0 || !theirs.Structure ) return new( Loose( aim, mine, turn, default ) );
+		if ( hq < 0 || !theirs.Structure || theirs.Freeform ) return new( Loose( aim, hand, turn, default ) );
 		var local = Turn( aim.Point - host.Position, -hq );
 		var normal = Turn( aim.Normal, -hq );
-		if ( normal.z < -.5f ) return new( Loose( aim, mine, turn, host ) );
+		if ( normal.z < -.5f ) return new( Loose( aim, hand, turn, host ) );
 
-		Piece To( int side, int yaw, bool pair = false ) => Join( host, hq, side, mine, Wrap( yaw ), aim.Point, pair );
+		Piece To( int side, int yaw, bool pair = false ) => Join( host, hq, side, hand, Wrap( yaw ), aim.Point, pair );
 		Piece First( Piece a, Piece b ) => Sunk( course, a ) ? b : a;
-		bool box = !Sloped( mine ) && mine.Kind != PieceKind.BankedTurn, curve = mine.Kind == PieceKind.BankedTurn;
+		bool box = !Sloped( mine );
 		int sideways = local.y >= 0 ? 1 : 3;
 
-		if ( theirs.Kind == PieceKind.BankedTurn )
+		if ( hand.Quarters == 0 && Corner( mine ) && Walkable( theirs ) && MathF.Abs( local.y ) > theirs.Size.y / 4 )
+			return new( To( sideways, sideways == 3 ? hq : hq - 1, true ) );
+		if ( Corner( theirs ) && normal.z > -.1f && (normal.z > .5f || normal.x + normal.y > .9f) )
 		{
-			// Whichever end is nearer. Everything leads away from the turn.
-			int end = (local - PortOf( theirs, 1 ).At).Length < (local - PortOf( theirs, 2 ).At).Length ? 1 : 2;
-			int away = hq + end;
-			var next = To( end, curve ? away + (end == 1 ? 0 : 1) + hand.Quarters : away + hand.Quarters );
-			if ( curve && hand.Quarters == 0 ) next = Onward( course, next, end, skip );
-			if ( box && Sunk( course, next ) ) next = next with { Position = next.Position.WithZ( host.Position.z ) };
-			return new( next );
+			int high = normal.z > .5f ? local.y > local.x ? 1 : 0 : normal.y > .9f ? 1 : 0;
+			if ( hand.Quarters == 0 && Walkable( mine ) ) return new( To( high, high == 1 ? hq : hq + 1, true ) );
+			if ( normal.z > .5f ) return new( To( high, turn ) );
 		}
 
 		if ( Sloped( theirs ) )
@@ -168,30 +204,29 @@ public static class Placing
 					return new( To( sideways, yaw ) );
 				}
 				if ( flank ) return new( hand.Quarters == 0 ? Onward( course, To( sideways, yaw, true ), sideways, skip, true ) : To( sideways, yaw ) );
-				if ( back && local.z < theirs.Rise / 2 ) return new( Beside( host, hq, 0, mine, yaw, aim.Point ) );
+				if ( back && local.z < theirs.Rise / 2 ) return new( Beside( host, hq, 0, hand, yaw, aim.Point ) );
 				Piece Run( int side ) => hand.Quarters == 0 ? Onward( course, To( side, yaw ), side, skip ) : To( side, yaw );
 				return new( high ? First( Run( 0 ), Run( 0 ) ) : First( Run( 2 ), Run( 0 ) ) );
 			}
-			if ( flank ) return new( Beside( host, hq, sideways, mine, curve ? hq + sideways + hand.Quarters : turn, aim.Point ) );
-			if ( back && local.z < theirs.Rise / 2 && !curve ) return new( Beside( host, hq, 0, mine, turn, aim.Point ) );
-			var top = To( 0, (box ? turn : hq + hand.Quarters) );
+			if ( flank ) return new( Beside( host, hq, sideways, hand, turn, aim.Point ) );
+			if ( back && local.z < theirs.Rise / 2 ) return new( Beside( host, hq, 0, hand, turn, aim.Point ) );
+			var top = To( 0, box ? turn : hq + hand.Quarters );
 			if ( high ) return new( top );
-			var foot = To( 2, curve ? hq + 3 + hand.Quarters : box ? turn : hq + hand.Quarters );
+			var foot = To( 2, box ? turn : hq + hand.Quarters );
 			return new( First( foot, top ) );
 		}
 
-		if ( normal.z > .5f ) return new( Loose( aim, mine, turn, host ) );
+		if ( normal.z > .5f ) return new( Loose( aim, hand, turn, host ) );
 		int face = Nearest( normal );
 		int outward = Wrap( hq + face );
-		if ( curve ) return new( To( face, outward + hand.Quarters ) );
-		if ( box ) return new( Beside( host, hq, face, mine, turn, aim.Point ) );
+		if ( box ) return new( Beside( host, hq, face, hand, turn, aim.Point ) );
 		// A ramp faces the wall and meets its top, or climbs on from the top.
 		if ( local.z > theirs.Size.z / 2 && (turn - outward) % 2 == 0 )
 		{
 			var flush = To( face, turn );
 			if ( flush.Position.z >= course.Ground.HeightAt( flush.Position ) - 2 ) return new( flush );
 		}
-		return new( Beside( host, hq, face, mine, turn, aim.Point ) );
+		return new( Beside( host, hq, face, hand, turn, aim.Point ) );
 	}
 
 	/// <summary>Aiming anywhere along a finished run adds to its end.</summary>
@@ -204,16 +239,15 @@ public static class Placing
 			foreach ( var p in course.Near( next.Position, 1 ) )
 				if ( p.Kind == next.Kind && (p.Position - next.Position).Length < .1f && QuarterOf( p.Rotation ) == q && skip?.Contains( p.Id ) != true ) taken = p;
 			if ( taken is not Piece host ) return next;
-			int turn = host.Kind != PieceKind.BankedTurn ? q : side == 1 ? q + 1 : q - 1;
-			next = Join( host, q, side, next.Info, Wrap( turn ), host.Position + Turn( PortOf( host.Info, side, lowEdge ).At, q ), lowEdge );
+			next = Join( host, q, side, new( next.Kind, Settings: next.Settings ), q, host.Position + Turn( PortOf( host.Info, side, lowEdge ).At, q ), lowEdge );
 		}
 		return next;
 	}
 
 	/// <summary>On top, underneath, or against a part that is not square to the grid.</summary>
-	static Piece Loose( Aim aim, PieceInfo mine, int turn, Piece host )
+	static Piece Loose( Aim aim, Hand mine, int turn, Piece host )
 	{
-		var size = Footprint( mine, turn );
+		var size = Footprint( mine.Info, turn );
 		var line = Vector3.Zero;
 		if ( host.Id != 0 )
 		{
@@ -227,8 +261,8 @@ public static class Placing
 			p += Way( Nearest( n ) ) * (MathF.Abs( n.x ) > MathF.Abs( n.y ) ? size.x : size.y) / 2;
 			p.z = MathF.Floor( p.z / Layer ) * Layer;
 		}
-		else if ( n.z < 0 ) p.z -= mine.Size.z;
-		return new Piece( -1, mine.Kind, new Vector3( Snap( p.x, size.x, line.x ), Snap( p.y, size.y, line.y ), p.z ), Quarter( turn ) );
+		else if ( n.z < 0 ) p.z -= mine.Info.Size.z;
+		return mine.NewPiece( new Vector3( Snap( p.x, size.x, line.x ), Snap( p.y, size.y, line.y ), p.z ), Quarter( turn ) );
 	}
 
 	/// <summary>Base height on the ground. Level ground is used exactly. On rough ground this is the lowest layer
@@ -236,7 +270,8 @@ public static class Placing
 	public static float Level( Ground ground, PieceInfo info, Vector3 at, int turn )
 	{
 		float low = float.MaxValue, high = float.MinValue, need = float.MinValue;
-		int nx = (int)MathF.Round( info.Size.x / 50 ), ny = (int)MathF.Round( info.Size.y / 50 );
+		static int Steps( float size ) => (int)MathF.Ceiling( size / 50 );
+		int nx = Steps( info.Size.x ), ny = Steps( info.Size.y );
 		for ( int i = 0; i <= nx; i++ )
 			for ( int j = 0; j <= ny; j++ )
 			{
@@ -245,13 +280,7 @@ public static class Placing
 				var w = at + Turn( p, turn );
 				if ( !ground.Solid( w ) ) continue;
 				float g = ground.HeightAt( w ), top;
-				if ( info.Rise > 0 ) top = (p.x / info.Size.x + .5f) * info.Rise;
-				else if ( info.Kind == PieceKind.BankedTurn )
-				{
-					float x = p.x + 200, y = 200 - p.y, r = MathF.Sqrt( x * x + y * y );
-					if ( r < BankedTurn.Inner || r > BankedTurn.Outer ) continue;
-					top = BankedTurn.Point( MathF.Atan2( x, y ) / (MathF.PI / 2), (r - BankedTurn.Inner) / (BankedTurn.Outer - BankedTurn.Inner) ).z;
-				}
+				if ( Sloped( info ) || Corner( info ) || info.Track != null ) top = info.TopAt( p.x, p.y );
 				else top = MathF.Max( 0, info.Size.z - Layer );
 				low = MathF.Min( low, g );
 				high = MathF.Max( high, g );
@@ -297,8 +326,8 @@ public static class Placing
 
 	static Spot Pad( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip )
 	{
-		var info = PieceInfo.Of( hand.Kind );
-		if ( hand.Kind == PieceKind.BoostStrip && Chain( course, aim, hand, skip ) is Spot linked ) return linked;
+		var info = hand.Info;
+		if ( Pads.IsStrip( hand.Kind ) && Chain( course, aim, hand, skip ) is Spot linked ) return linked;
 		if ( hand.Kind == PieceKind.Rebound ) aim = PreferWall( course, aim, skip );
 		var up = aim.Normal;
 		var lead = Lead( up, hand.Facing );
@@ -308,9 +337,9 @@ public static class Placing
 			var p = new Vector3( MathF.Round( aim.Point.x / Layer ) * Layer, MathF.Round( aim.Point.y / Layer ) * Layer, 0 );
 			if ( !course.Ground.Solid( p ) ) p = aim.Point;
 			p.z = course.Ground.Sample( p.x, p.y, out up );
-			return new( new Piece( -1, hand.Kind, p, Tangent( Lead( up, hand.Facing ), up, hand.Fine ) ) );
+			return new( hand.NewPiece( p, Tangent( Lead( up, hand.Facing ), up, hand.Fine ) ) );
 		}
-		if ( host.Kind == PieceKind.BankedTurn || aim.Face == null ) return new( new Piece( -1, hand.Kind, aim.Point, pose, host.Id ) );
+		if ( aim.Face == null ) return new( hand.NewPiece( aim.Point, pose, host.Id ) );
 
 		// Snap from the middle of the face, and keep the plate on it when it fits.
 		var u = MathF.Abs( up.z ) > .985f ? host.Rotation.Forward : OnPlane( Vector3.Up, up );
@@ -328,62 +357,69 @@ public static class Placing
 			if ( room >= -.1f ) d = Math.Clamp( d, -MathF.Max( room, 0 ), MathF.Max( room, 0 ) );
 			at += axis * (middle + d);
 		}
-		return new( new Piece( -1, hand.Kind, at, pose, host.Id ) );
+		return new( hand.NewPiece( at, pose, host.Id ) );
 	}
+
+	static readonly Vector3[] sides = { Vector3.Forward, Vector3.Backward, Vector3.Left, Vector3.Right };
+
+	/// <summary>From the middle of one plate to the middle of a neighbour that touches it on this side.</summary>
+	static Vector3 StepTo( PieceInfo from, PieceInfo next, Vector3 side ) => side * (from.Size + next.Size) / 2;
 
 	/// <summary>End to end or side by side with a strip that is aimed at, or almost.</summary>
 	static Spot? Chain( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip )
 	{
-		var size = PieceInfo.Of( PieceKind.BoostStrip ).Size;
-		Vector3 step = default;
-		Piece from = default;
-		if ( aim.Piece != 0 && course.Find( aim.Piece ) is Piece aimed && aimed.Kind == PieceKind.BoostStrip )
+		var mine = hand.Info;
+		Vector3 side = default;
+		Piece last = default;
+		if ( aim.Piece != 0 && course.Find( aim.Piece ) is Piece aimed && Pads.IsStrip( aimed.Kind ) )
 		{
-			var p = aimed.Rotation.Inverse * (aim.Point - aimed.Position);
-			step = MathF.Abs( p.x ) / size.x >= MathF.Abs( p.y ) / size.y ? new( p.x < 0 ? -size.x : size.x, 0, 0 ) : new( 0, p.y < 0 ? -size.y : size.y, 0 );
-			from = aimed;
+			var p = aimed.Rotation.Inverse * (aim.Point - aimed.Position) / aimed.Info.Size;
+			side = MathF.Abs( p.x ) >= MathF.Abs( p.y ) ? new( p.x < 0 ? -1 : 1, 0, 0 ) : new( 0, p.y < 0 ? -1 : 1, 0 );
+			last = aimed;
 		}
 		else
 		{
 			var way = Tangent( Lead( aim.Normal, hand.Facing ), aim.Normal, hand.Fine ).Forward;
 			float best = 34;
-			foreach ( var strip in course.Near( aim.Point, 140 ) )
+			foreach ( var strip in course.Near( aim.Point, 80 + mine.Size.Length / 2 ) )
 			{
-				if ( strip.Kind != PieceKind.BoostStrip || skip?.Contains( strip.Id ) == true || MathF.Abs( Vector3.Dot( strip.Rotation.Forward, way ) ) < .64f ) continue;
+				if ( !Pads.IsStrip( strip.Kind ) || skip?.Contains( strip.Id ) == true || MathF.Abs( Vector3.Dot( strip.Rotation.Forward, way ) ) < .64f ) continue;
 				var p = strip.Rotation.Inverse * (aim.Point - strip.Position);
-				foreach ( var s in new Vector3[] { new( size.x, 0, 0 ), new( -size.x, 0, 0 ), new( 0, size.y, 0 ), new( 0, -size.y, 0 ) } )
+				foreach ( var s in sides )
 				{
-					float d = (p - s).Length;
+					float d = (p - StepTo( strip.Info, mine, s )).Length;
 					if ( d >= best ) continue;
 					best = d;
-					step = s;
-					from = strip;
+					side = s;
+					last = strip;
 				}
 			}
 		}
-		if ( from.Id == 0 ) return null;
+		if ( last.Id == 0 ) return null;
 		for ( int i = 0; i < 64; i++ )
 		{
-			var next = Follow( course, from, step, skip );
+			var next = Follow( course, last, last with { Kind = hand.Kind, Settings = hand.Settings }, StepTo( last.Info, mine, side ), skip );
 			Piece? taken = null;
 			foreach ( var p in course.Near( next.Piece.Position, 2 ) )
-				if ( p.Kind == next.Piece.Kind && skip?.Contains( p.Id ) != true && (p.Position - next.Piece.Position).Length < 12 ) taken = p;
+				if ( Pads.IsStrip( p.Kind ) && skip?.Contains( p.Id ) != true && (p.Position - next.Piece.Position).Length < 12 ) taken = p;
 			if ( taken is not Piece strip ) return next;
-			from = strip;
+			last = strip;
 		}
 		return null;
 	}
 
+	public static Spot Follow( Course course, Piece last, Vector3 step ) => Follow( course, last, last, step );
+
 	/// <summary>The next plate one step along the surface. Flat runs keep the exact pitch. At a fold the plate
 	/// takes the new slope and moves on just far enough to clear the last one.</summary>
-	public static Spot Follow( Course course, Piece last, Vector3 step, IReadOnlySet<int> skip = null )
+	static Spot Follow( Course course, Piece last, Piece another, Vector3 step, IReadOnlySet<int> skip = null )
 	{
 		bool Solid( Piece p ) => p.Info.Structure && skip?.Contains( p.Id ) != true;
 		const float Above = 60;
 		var up = last.Rotation.Up;
 		var way = last.Rotation * step;
 		var at = last.Position + way;
-		var next = last with { Id = -1, Position = at, Mount = 0 };
+		var next = another with { Id = -1, Position = at, Mount = 0 };
 		if ( Aiming.Inside( course, at + up * Above, Solid ) ) return new( next, "Too steep to join" );
 		var hit = Aiming.Cast( course, at + up * Above, -up, Above * 2, Solid );
 		if ( !hit.Hit ) return new( next, "Nothing to fix it to" );
@@ -402,8 +438,8 @@ public static class Placing
 		var found = aim;
 		foreach ( var p in course.Near( aim.Point, best ) )
 		{
-			if ( !p.Info.Structure || p.Kind == PieceKind.BankedTurn || skip?.Contains( p.Id ) == true ) continue;
-			foreach ( var f in Aiming.Shape( p.Kind )[0] )
+			if ( !p.Info.Structure || skip?.Contains( p.Id ) == true ) continue;
+			foreach ( var f in Aiming.Shape( p.Info )[0] )
 			{
 				var n = p.Rotation * f.Normal;
 				if ( MathF.Abs( n.z ) > .3f || Vector3.Dot( aim.Eye - aim.Point, n ) <= 0 ) continue;
@@ -432,8 +468,8 @@ public static class Placing
 	{
 		// The front of a speaker looks back at whoever puts it down.
 		float yaw = hand.Facing * 90 + (hand.Kind == PieceKind.Boombox ? 180 : 0) + hand.Fine * Degrees;
-		var p = new Piece( -1, hand.Kind, aim.Point, Rotation.FromYaw( yaw ).Normal, aim.Piece );
-		return new( p, aim.Normal.z < .9f ? "Needs a level spot" : null );
+		var p = hand.NewPiece( aim.Point, Rotation.FromYaw( yaw ).Normal, aim.Piece );
+		return new( p, aim.Normal.z < LevelEnough ? "Needs a level spot" : null );
 	}
 
 	/// <summary>What a plate or prop at this exact pose would be fixed to. Null when it would hang in the air.</summary>
@@ -441,7 +477,7 @@ public static class Placing
 	{
 		var up = piece.Rotation.Up;
 		var hit = Aiming.Cast( course, piece.Position + up * 8, -up, 16, p => p.Info.Structure && (filter == null || filter( p )) );
-		if ( !hit.Hit || MathF.Abs( hit.Distance - 8 ) > 2 || Vector3.Dot( hit.Normal, up ) < (piece.Info.Pad ? .97f : .9f) ) return null;
+		if ( !hit.Hit || MathF.Abs( hit.Distance - 8 ) > 2 || Vector3.Dot( hit.Normal, up ) < (piece.Info.Pad ? .97f : LevelEnough) ) return null;
 		return hit.Piece;
 	}
 
@@ -451,24 +487,24 @@ public static class Placing
 	public static (int X, int Y) Counts( Piece first, Vector3 drag )
 	{
 		var info = first.Info;
-		if ( info.Prop || info.Kind == PieceKind.BankedTurn ) return (0, 0);
+		if ( info.Prop ) return (0, 0);
 		var d = first.Rotation.Inverse * drag;
+		if ( info.Zone ) return ((int)MathF.Round( d.x / ZoneGrid ), (int)MathF.Round( d.y / ZoneGrid ));
+		if ( info.Track != null ) return (0, Runs.LengthsAlong( info.Track, d ));
 		int x = Bank( info ) ? 0 : (int)MathF.Round( Math.Clamp( d.x / info.Size.x, -Limit, Limit ) );
 		int y = (int)MathF.Round( Math.Clamp( d.y / info.Size.y, -Limit, Limit ) );
-		// The longer direction wins when there are too many.
-		if ( Math.Abs( x ) >= Math.Abs( y ) )
-		{
-			x = Math.Clamp( x, 1 - Limit, Limit - 1 );
-			int rows = Limit / (Math.Abs( x ) + 1) - 1;
-			y = Math.Clamp( y, -rows, rows );
-		}
-		else
-		{
-			y = Math.Clamp( y, 1 - Limit, Limit - 1 );
-			int rows = Limit / (Math.Abs( y ) + 1) - 1;
-			x = Math.Clamp( x, -rows, rows );
-		}
-		return (x, y);
+		var (columns, rows) = Trimmed( Math.Abs( x ) + 1, Math.Abs( y ) + 1 );
+		return (Math.Sign( x ) * (columns - 1), Math.Sign( y ) * (rows - 1));
+	}
+
+	/// <summary>An area that is too large shrinks on both sides, so it keeps the shape that was dragged.</summary>
+	static (int Columns, int Rows) Trimmed( int columns, int rows )
+	{
+		if ( columns * (long)rows <= Limit ) return (columns, rows);
+		float shrink = MathF.Sqrt( Limit / ((float)columns * rows) );
+		columns = Math.Max( 1, (int)(columns * shrink) );
+		rows = Math.Max( 1, (int)(rows * shrink) );
+		return (Math.Min( columns, Limit / rows ), Math.Min( rows, Limit / columns ));
 	}
 
 	/// <summary>Every part of a drag, the first one first.</summary>
@@ -477,6 +513,12 @@ public static class Placing
 		var info = first.Piece.Info;
 		var result = new List<Spot> { first };
 		if ( x == 0 && y == 0 ) return result;
+		if ( info.Zone ) return new() { new( Drawn( first.Piece, x, y ) ) };
+		if ( info.Track != null )
+		{
+			for ( int i = 0; i < Math.Abs( y ); i++ ) result.Add( new( Runs.Joined( result[^1].Piece, first.Piece, atEnd: y > 0 ) ) );
+			return result;
+		}
 		int sx = Math.Sign( x ), sy = Math.Sign( y );
 		if ( info.Pad )
 		{

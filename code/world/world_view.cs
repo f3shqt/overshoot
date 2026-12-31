@@ -8,6 +8,7 @@ public sealed class SceneryTag : Component { public int Index { get; set; } }
 /// <summary>Draws one world on this machine: ground, water or cloud, sky and scenery. The course is only read.</summary>
 public sealed class WorldView : Component
 {
+	const string Glossy = "materials/default/vertex_color.vmat";
 	public static WorldView Current { get; private set; }
 	public Course Course { get; private set; }
 	public bool Showroom { get; private set; }
@@ -36,8 +37,8 @@ public sealed class WorldView : Component
 		for ( int i = 0; i < chunks.Length; i++ ) BuildChunk( i );
 		if ( course.Preset.Water is float level )
 		{
-			Backdrop( root, Horizon.Sea( course.Ground, level ), "Sea" );
-			surf = Backdrop( root, Horizon.Surf( course.Ground, level ), "Surf" );
+			WaterSheet( Horizon.Sea( course.Ground, level ), "Sea" );
+			surf = WaterSheet( Horizon.Surf( course.Ground, level ), "Surf" );
 		}
 		else Backdrop( root, Horizon.CloudSea( course.Preset.KillZ - 20 ), "Cloud sea" );
 		Sky();
@@ -92,7 +93,7 @@ public sealed class WorldView : Component
 			if ( shore && surf.IsValid() )
 			{
 				surf.Destroy();
-				surf = Backdrop( root, Horizon.Surf( Course.Ground, level ), "Surf" );
+				surf = WaterSheet( Horizon.Surf( Course.Ground, level ), "Surf" );
 			}
 		}
 		if ( change.Hidden.Length + change.Shown.Length > 0 ) ShowScenery();
@@ -121,16 +122,19 @@ public sealed class WorldView : Component
 	}
 
 	/// <summary>Constant colour scenery that neither casts nor needs shadows.</summary>
-	static GameObject Backdrop( GameObject parent, Facets facets, string name, float glow = 1 )
+	static GameObject Backdrop( GameObject parent, Facets facets, string name, float glow = 1, string material = Glossy )
 	{
 		var go = Kit.Child( parent, name, Vector3.Zero, Rotation.Identity );
 		if ( facets.Vertices.Count == 0 ) return go;
 		var renderer = go.AddComponent<ModelRenderer>();
-		renderer.Model = Model.Builder.AddMesh( facets.Mesh( "materials/default/vertex_color.vmat" ) ).Create();
+		renderer.Model = Model.Builder.AddMesh( facets.Mesh( material ) ).Create();
 		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 		if ( glow != 1 ) renderer.Tint = Color.White * glow;
 		return go;
 	}
+
+	/// <summary>Matte, because the engine's screen reflections leave torn patches under the islands and ships.</summary>
+	GameObject WaterSheet( Facets facets, string name ) => Backdrop( root, facets, name, material: Facets.Matte );
 
 	void Sky()
 	{

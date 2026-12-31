@@ -11,28 +11,38 @@ public static partial class PieceShapes
 	/// <summary>The jump, launch and strip tops sit low so that feet do not sink into them.</summary>
 	public const float StripTop = 2, PadTop = 2.8f;
 
-	public static Facets Make( PieceKind kind )
+	public static Facets Make( PieceInfo info )
 	{
 		var shell = new Shell();
-		var size = PieceInfo.Of( kind ).Size;
-		switch ( kind )
+		var size = info.Size;
+		switch ( info.Kind )
 		{
 			case PieceKind.Block:
 			case PieceKind.HalfBlock: Block( shell, size ); break;
+			case PieceKind.SmallDeck:
 			case PieceKind.Deck: Deck( shell, size ); break;
 			case PieceKind.Wedge:
 			case PieceKind.LongRamp: Ramp( shell, size ); break;
 			case PieceKind.SmallBank:
-			case PieceKind.SurfBank: Bank( shell, size ); break;
-			case PieceKind.BankedTurn: Turn( shell ); break;
-			case PieceKind.BoostStrip: Strip( shell, size ); break;
-			case PieceKind.JumpPad: Jump( shell, size ); break;
-			case PieceKind.LaunchPad: Launch( shell, size ); break;
+			case PieceKind.SurfBank:
+			case PieceKind.SurfRamp: Bank( shell, info.Track ); break;
+			case PieceKind.ResetZone: HazardZone( shell, size ); break;
+			case PieceKind.QuarterPipe:
+			case PieceKind.Kicker: Curved( shell, info.Curve.Value ); break;
+			case PieceKind.CornerRamp: CornerRamp( shell, size ); break;
+			case PieceKind.Wall: WallPanel( shell, size ); break;
+			case PieceKind.Pillar: Pillar( shell, size ); break;
+			case PieceKind.Beam: Beam( shell, size ); break;
+			case PieceKind.BoostStrip: return Strip( size );
+			case PieceKind.BoostStripAnyWay: return StripAnyWay( size );
+			case PieceKind.JumpPad: return Stretched( Jump, info );
+			case PieceKind.LaunchPad: return Stretched( Launch, info );
+			case PieceKind.LaunchPadAnyWay: return Stretched( LaunchAnyWay, info );
 			case PieceKind.Rebound: Rebound( shell, size ); break;
 			case PieceKind.StartFlag: StartFlag( shell ); break;
 			case PieceKind.CheckpointFlag: WaitingCheckpointFlag( shell ); break;
 			case PieceKind.FinishFlag: FinishFlag( shell ); break;
-			default: throw new ArgumentOutOfRangeException( nameof( kind ), kind, "Imported models have no drawn shape" );
+			default: throw new ArgumentOutOfRangeException( nameof( info ), info.Kind, "Imported models have no drawn shape" );
 		}
 		return shell.Finish();
 	}
@@ -64,7 +74,7 @@ public static partial class PieceShapes
 		{
 			float left = outline.Min( p => p.x ), right = outline.Max( p => p.x );
 			float low = outline.Min( p => p.y ), high = outline.Max( p => p.y );
-			int across = Math.Max( 1, (int)MathF.Round( (right - left) / works.BayU ) ), rows = Math.Max( 1, (int)MathF.Round( (high - low) / works.BayV ) );
+			int across = Shares( right - left, works.BayU ), rows = Shares( high - low, works.BayV );
 			float du = (right - left) / across, dv = (high - low) / rows, strut = works.Margin * .6f;
 			for ( int i = 0; i < across; i++ )
 				for ( int j = 0; j < rows; j++ )
@@ -138,16 +148,50 @@ public static partial class PieceShapes
 	static void Block( Shell shell, Vector3 size )
 	{
 		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.3f } );
-		var deck = new Sheet( Kit.Plate, Rect( 25, 25, -25 ) );
-		foreach ( int x in new[] { -13, -4, 5, 14 } ) deck.Rect( Kit.Frame, x - 1, -18, x, 18 );
+		if ( MathF.Min( size.x, size.y ) > 50 ) DeckTop( shell, size );
+		else Grates( shell, size );
+	}
+
+	static void Grates( Shell shell, Vector3 size )
+	{
+		var grate = new Sheet( Kit.Plate, Rect( 25, 25, -25 ) );
+		foreach ( int x in new[] { -13, -4, 5, 14 } ) grate.Rect( Kit.Frame, x - 1, -18, x, 18 );
 		foreach ( int s in new[] { -1, 1 } )
 		{
-			deck.Rect( Kit.Gap, s * 21, -18, s * 22, 18 );
-			deck.Rect( Kit.Steel, s * 22, -18, s * 25, 18 );
+			grate.Rect( Kit.Gap, s * 21, -18, s * 22, 18 );
+			grate.Rect( Kit.Steel, s * 22, -18, s * 25, 18 );
 		}
-		Rails( deck, 25, 18, 19, 22, Kit.Marine );
-		deck.Emit( shell, p => new Vector3( p.x, p.y, size.z ) );
+		Rails( grate, 25, 18, 19, 22, Kit.Marine );
+		foreach ( float x in Squares( size.x ) )
+			foreach ( float y in Squares( size.y ) )
+				grate.Emit( shell, p => new Vector3( x + p.x, y + p.y, size.z ) );
 	}
+
+	/// <summary>The middle of every grid square along a side.</summary>
+	static IEnumerable<float> Squares( float side )
+	{
+		for ( float at = (Placing.Grid - side) / 2; at < side / 2; at += Placing.Grid ) yield return at;
+	}
+
+	/// <summary>How many equal shares of about this length a side divides into. Long sides get longer shares, which
+	/// keeps the largest parts cheap to draw and calm to look at.</summary>
+	static int Shares( float side, float share )
+	{
+		const int most = 6;
+		while ( side / share > most ) share *= 2;
+		return Math.Max( 1, (int)MathF.Round( side / share ) );
+	}
+
+	/// <summary>The middles of those shares.</summary>
+	static float[] Spread( float side, float share )
+	{
+		int count = Shares( side, share );
+		return Enumerable.Range( 0, count ).Select( i => ((i + .5f) / count - .5f) * side ).ToArray();
+	}
+
+	/// <summary>Where arrows start along a run, one every pitch from the first for as long as they fit.</summary>
+	static float[] Row( float first, float pitch, float end ) =>
+		Enumerable.Range( 0, Math.Max( 1, (int)((end - first) / pitch) ) ).Select( i => first + i * pitch ).ToArray();
 
 	/// <summary>Seam, coloured line and steel edge along both long sides.</summary>
 	static void Rails( Sheet deck, float end, float seam, float line, float steel, Color32 tint )
@@ -160,26 +204,43 @@ public static partial class PieceShapes
 		}
 	}
 
+	/// <summary>How a deck's painted border steps in from its edge, and the corner marks inside it.</summary>
+	readonly record struct Border( float Seam, float Line, float Lip, float Tiles, float Mark, float MarkLength, float MarkWidth );
+	static readonly Border wideBorder = new( 5, 7, 16, 18, 26, 18, 4 ), narrowBorder = new( 4, 6, 14, 15, 20, 12, 3.5f );
+
 	static void Deck( Shell shell, Vector3 size )
 	{
 		Box( shell, size, new Works { BayU = 50, BayV = 50, Margin = 5, Top = 5, Depth = 2, Bolt = 1.2f } );
-		var deck = new Sheet( Kit.Steel, Rect( 100, 100, -100 ) );
-		deck.Rect( Kit.Gap, -95, -95, 95, 95 );
-		deck.Rect( Kit.Marine, -93, -93, 93, 93 );
-		deck.Rect( Kit.Gap, -84, -84, 84, 84 );
+		DeckTop( shell, size );
+	}
+
+	static void DeckTop( Shell shell, Vector3 size )
+	{
+		float x = size.x / 2, y = size.y / 2, narrowest = MathF.Min( x, y );
+		var border = narrowest >= 75 ? wideBorder : narrowBorder;
+		var deck = new Sheet( Kit.Steel, Rect( x, y, -y ) );
+		void Inset( Color32 tint, float by ) => deck.Rect( tint, by - x, by - y, x - by, y - by );
+		Inset( Kit.Gap, border.Seam );
+		Inset( Kit.Marine, border.Line );
+		Inset( Kit.Gap, border.Lip );
+		const float joint = 1;
 		var pale = Facets.Shade( Kit.Plate, 6 );
-		for ( int i = 0; i < 4; i++ )
-			for ( int j = 0; j < 4; j++ )
+		int columns = Shares( size.x, 50 ), rows = Shares( size.y, 50 );
+		float wide = (size.x - 2 * border.Tiles + joint) / columns, deep = (size.y - 2 * border.Tiles + joint) / rows;
+		for ( int i = 0; i < columns; i++ )
+			for ( int j = 0; j < rows; j++ )
 			{
-				float x = -82 + i * 41.25f, y = -82 + j * 41.25f;
-				deck.Rect( (i + j) % 2 == 0 ? Kit.Plate : pale, x, y, x + 40.25f, y + 40.25f );
+				float left = border.Tiles - x + i * wide, low = border.Tiles - y + j * deep;
+				deck.Rect( (i + j) % 2 == 0 ? Kit.Plate : pale, left, low, left + wide - joint, low + deep - joint );
 			}
-		foreach ( int x in new[] { -1, 1 } )
-			foreach ( int y in new[] { -1, 1 } )
-			{
-				deck.Rect( Kit.Ivory, x * 74, y * 74, x * 56, y * 70 );
-				deck.Rect( Kit.Ivory, x * 74, y * 74, x * 70, y * 56 );
-			}
+		if ( narrowest >= 50 )
+			foreach ( int s in new[] { -1, 1 } )
+				foreach ( int t in new[] { -1, 1 } )
+				{
+					float a = x - border.Mark, b = y - border.Mark;
+					deck.Rect( Kit.Ivory, s * a, t * b, s * (a - border.MarkLength), t * (b - border.MarkWidth) );
+					deck.Rect( Kit.Ivory, s * a, t * b, s * (a - border.MarkWidth), t * (b - border.MarkLength) );
+				}
 		deck.Emit( shell, p => new Vector3( p.x, p.y, size.z ) );
 	}
 
@@ -202,115 +263,23 @@ public static partial class PieceShapes
 		Underside( shell, size, web, back );
 
 		var deck = new Sheet( Kit.Frame, Rect( x, y, -y ) );
-		float toe = wide ? 4 : 3, seam = wide ? 2 : 1, lane = wide ? 40 : 18;
+		float toe = wide ? 4 : 3, seam = wide ? 2 : 1, side = wide ? 10 : 7;
 		deck.Rect( Kit.Steel, -x, -y, -x + toe, y );
 		deck.Rect( Kit.Gap, -x + toe, -y, -x + toe + seam, y );
-		foreach ( int p in wide ? new[] { -56, -24, 8, 40 } : new[] { -15, 1 } )
-		{
-			float paint = wide ? 7 : 4, tip = wide ? 16 : 8;
-			deck.Chevron( Kit.Gap, p + paint, wide ? 3 : 2, tip, lane );
-			deck.Chevron( Kit.Ivory, p, paint, tip, lane );
-		}
+		float paint = wide ? 7 : 4, tip = wide ? 16 : 8;
+		var lanes = Spread( size.y - 2 * side, 100 );
+		float lane = (y - side) / lanes.Length;
+		foreach ( float p in wide ? Row( 19 - x, 32, x ) : Row( 10 - x, 16, x ) )
+			foreach ( float middle in lanes )
+			{
+				deck.Chevron( Kit.Gap, p + paint, wide ? 3 : 2, tip, lane, middle );
+				deck.Chevron( Kit.Ivory, p, paint, tip, lane, middle );
+			}
 		deck.Rect( Kit.Gap, x - toe - seam, -y, x - toe, y );
 		deck.Rect( Kit.Steel, x - toe, -y, x, y );
-		if ( wide ) Rails( deck, x, 40, 42, 47, Kit.Amber );
-		else Rails( deck, x, 18, 19, 22, Kit.Amber );
+		Rails( deck, x, y - side, y - side + seam, y - 3, Kit.Amber );
 		float slope = size.z / size.x;
 		deck.Emit( shell, p => new Vector3( p.x, p.y, (p.x + x) * slope ) );
-	}
-
-	static void Bank( Shell shell, Vector3 size )
-	{
-		bool big = size.x > 150;
-		float x = size.x / 2, y = size.y / 2, k = big ? 2 : 1;
-		var web = new Works { BayU = big ? 100 : 500, BayV = big ? 125 : 500, Margin = big ? 9 : 6, Top = big ? 13 : 8, Depth = big ? 3 : 2, Bolt = big ? 2.4f : 1.8f };
-		var back = new Works { BayU = 50 * k, BayV = 125, Margin = big ? 8 : 5, Top = big ? 8 : 5, Depth = big ? 3 : 2, Bolt = big ? 2.4f : 1.4f };
-		Underside( shell, size, web, back );
-
-		// Painted with U along the ride and V up the slope.
-		var deck = new Sheet( Kit.Marine, Rect( y, x, -x ) );
-		deck.Rect( MarineHigh, -y, 0, y, x );
-		float lane = big ? 81 : 40, paint = big ? 13 : 7, shadow = big ? 5 : 3, tip = big ? 28 : 16;
-		foreach ( int s in new[] { -1, 1 } )
-			foreach ( float p in big ? new float[] { 14, 58, 102, 146 } : new float[] { 12, 40, 68 } )
-			{
-				deck.Chevron( Kit.Gap, s * (p + paint), s * shadow, s * tip, lane );
-				deck.Chevron( Kit.Ivory, s * p, s * paint, s * tip, lane );
-			}
-		foreach ( int s in new[] { -1, 1 } )
-		{
-			deck.Rect( Kit.Gap, s * (y - 3 * k), -x, s * (y - 2 * k), x );
-			deck.Rect( Kit.Steel, s * (y - 2 * k), -x, s * y, x );
-		}
-		if ( big ) Rails( deck, y, 81, 84, 93, Kit.Amber );
-		else Rails( deck, y, 40, 42, 47, Kit.Amber );
-		float slope = size.z / size.x;
-		// U grows to the left while V grows forward, so the map mirrors U to keep the paint facing up.
-		deck.Emit( shell, p => new Vector3( p.y, -p.x, (p.y + x) * slope ) );
-	}
-
-	static void Turn( Shell shell )
-	{
-		const int arc = BankedTurn.Arc;
-		// Painted from above and dropped onto the collision triangles, so stripes stay straight and true.
-		var deck = new Sheet();
-		var planes = new List<(Vector3 P, Vector3 N)>();
-		static Vector2 Flat( Vector3 p ) => V( p.x, p.y );
-		foreach ( var (a, b, c) in BankedTurn.Faces() )
-		{
-			deck.Add( Kit.Marine, new[] { Flat( a ), Flat( b ), Flat( c ) }, planes.Count );
-			// One triangle at the exit lies flat on the floor and has no hull. Lift the paint a hair so it cannot flicker there.
-			bool level = MathF.Max( a.z, MathF.Max( b.z, c.z ) ) < .01f;
-			planes.Add( (level ? a + Vector3.Up * .04f : a, Vector3.Cross( b - a, c - a ).Normal) );
-		}
-		static Vector2 Polar( float r, float degrees ) =>
-			V( -200 + r * MathF.Sin( degrees * MathF.PI / 180 ), 200 - r * MathF.Cos( degrees * MathF.PI / 180 ) );
-		void Band( Color32 tint, float inner, float outer )
-		{
-			const float step = 90f / arc;
-			for ( int i = 0; i < arc; i++ )
-				deck.Paint( tint, Polar( inner, i * step ), Polar( outer, i * step ), Polar( outer, (i + 1) * step ), Polar( inner, (i + 1) * step ) );
-		}
-		void Arrow( Color32 tint, float start, float wide )
-		{
-			// The point leads along the turn at the middle of the bank.
-			const float tip = 7.4f, middle = 243;
-			foreach ( float r in new[] { 118f, 368 } )
-				deck.Paint( tint, Polar( r, start ), Polar( middle, start + tip ), Polar( middle, start + tip + wide ), Polar( r, start + wide ) );
-		}
-		Band( MarineHigh, 250, 400 );
-		for ( int i = 0; i < 7; i++ )
-		{
-			float start = .5f + i * 90f / 7;
-			Arrow( Kit.Gap, start + 3.3f, 1.2f );
-			Arrow( Kit.Ivory, start, 3.3f );
-		}
-		Band( Kit.Gap, 117, 121 );
-		Band( Kit.Amber, 107, 117 );
-		Band( Kit.Steel, 99, 107 );
-		Band( Kit.Gap, 362, 367 );
-		Band( Kit.Amber, 367, 381 );
-		Band( Kit.Steel, 381, 401 );
-		deck.Emit( shell, ( f, p ) =>
-		{
-			var (o, n) = planes[f];
-			return new Vector3( p.x, p.y, o.z - (n.x * (p.x - o.x) + n.y * (p.y - o.y)) / n.z );
-		} );
-
-		for ( int i = 0; i < arc; i++ )
-		{
-			var a = BankedTurn.Point( i / (float)arc, 1 );
-			var b = BankedTurn.Point( (i + 1) / (float)arc, 1 );
-			var c = BankedTurn.Point( i / (float)arc, 0 );
-			var d = BankedTurn.Point( (i + 1) / (float)arc, 0 );
-			float length = (b - a).WithZ( 0 ).Length;
-			var outline = new List<Vector2> { V( 0, 0 ), V( length, 0 ) };
-			if ( b.z > .01f ) outline.Add( V( length, b.z ) );
-			if ( a.z > .01f ) outline.Add( V( 0, a.z ) );
-			Side( shell, new Wall( a.WithZ( 0 ), (b - a).WithZ( 0 ), Vector3.Up ), outline.ToArray(),
-				new Works { BayU = 500, BayV = 500, Margin = 6, Top = 16, Depth = 3, Bolt = 2 } );
-			shell.Add( Kit.Frame, c.WithZ( 0 ), d.WithZ( 0 ), b.WithZ( 0 ), a.WithZ( 0 ) );
-		}
 	}
 
 	// ---- Pads ----
@@ -334,14 +303,43 @@ public static partial class PieceShapes
 
 	static Wall Level( float z ) => new( Vector3.Up * z, Vector3.Forward, Vector3.Left );
 
-	/// <summary>Three whole arrows per tile with matching ends, so a row reads as one painted track.</summary>
-	static void Strip( Shell shell, Vector3 size )
+	/// <summary>Drawn at standard size, then stretched.</summary>
+	static Facets Stretched( Action<Shell, Vector3> draw, PieceInfo info )
 	{
-		float x = size.x / 2, y = size.y / 2, lip = y - 1.4f;
+		var standard = PieceInfo.Of( info.Kind ).Size;
+		var shell = new Shell();
+		draw( shell, standard );
+		var skin = shell.Finish();
+		if ( info.Size != standard ) skin.Stretch( info.Size / standard );
+		return skin;
+	}
+
+	const float StripWidth = 60, ArrowPitch = 100 / 3f, CrossPitch = 100;
+
+	/// <summary>As many whole motifs as fit at the strip's own width, then stretched to its exact size.</summary>
+	static Facets StripOf( Action<Shell, int> draw, float pitch, Vector3 size )
+	{
+		float scale = size.y / StripWidth;
+		int motifs = Math.Max( 1, (int)MathF.Round( size.x / (pitch * scale) ) );
+		var shell = new Shell();
+		draw( shell, motifs );
+		var skin = shell.Finish();
+		var by = new Vector3( size.x / (motifs * pitch), scale, 1 );
+		if ( by != Vector3.One ) skin.Stretch( by );
+		return skin;
+	}
+
+	/// <summary>Whole arrows with matching ends, so a row reads as one painted track.</summary>
+	static Facets Strip( Vector3 size ) => StripOf( Arrows, ArrowPitch, size );
+	static Facets StripAnyWay( Vector3 size ) => StripOf( Crosses, CrossPitch, size );
+
+	static void Arrows( Shell shell, int count )
+	{
+		float x = count * ArrowPitch / 2, lip = StripWidth / 2 - StripLip;
 		var deck = new Sheet( Kit.Rubber, Rect( x, lip, -lip ) );
-		for ( int i = 0; i < 3; i++ )
+		for ( int i = 0; i < count; i++ )
 		{
-			float p = -x + 3.2f + i * 100 / 3f;
+			float p = -x + 3.2f + i * ArrowPitch;
 			deck.Chevron( Teal, p, 2, 14, 18 );
 			deck.Chevron( Kit.Mint, p + 2, 10.5f, 14, 18 );
 		}
@@ -350,9 +348,9 @@ public static partial class PieceShapes
 			deck.Rect( Kit.Frame, -x, s * 18, x, s * 19.4f );
 			deck.Rect( Kit.Steel, -x, s * 19.4f, x, s * 21 );
 			deck.Rect( Kit.Marine, -x, s * 21, x, s * lip );
-			for ( int i = 0; i < 3; i++ )
+			for ( int i = 0; i < count; i++ )
 			{
-				float p = -x + 5 + i * 100 / 3f;
+				float p = -x + 5 + i * ArrowPitch;
 				void Dash( float from, float to, Color32 tint ) =>
 					deck.Paint( tint, V( p + from, s * 26.6f ), V( p + to, s * 26.6f ), V( p + to + 2.5f, s * 23 ), V( p + from + 2.5f, s * 23 ) );
 				Dash( 0, 3, Teal );
@@ -360,6 +358,44 @@ public static partial class PieceShapes
 				Dash( 11, 22, Kit.Mint );
 			}
 		}
+		StripBody( shell, deck, x );
+	}
+
+	/// <summary>A stroke like <see cref="Sheet.Chevron"/> that points away from a centre in any direction.</summary>
+	static void ArrowOut( Sheet deck, Color32 tint, Vector2 centre, Vector2 way, float tip, float lead, float width, float half )
+	{
+		var across = V( -way.y, way.x );
+		foreach ( int s in new[] { -1, 1 } )
+		{
+			var point = centre + way * tip;
+			var arm = point - way * lead + across * (s * half);
+			deck.Paint( tint, arm, point, point - way * width, arm - way * width );
+		}
+	}
+
+	static readonly Vector2[] compass = { V( 1, 0 ), V( 0, 1 ), V( -1, 0 ), V( 0, -1 ) };
+
+	/// <summary>Arrows out to every side: it pushes whichever way you are already going.</summary>
+	static void Crosses( Shell shell, int count )
+	{
+		float x = count * CrossPitch / 2, lip = StripWidth / 2 - StripLip;
+		var deck = new Sheet( Kit.Rubber, Rect( x, lip, -lip ) );
+		foreach ( int s in new[] { -1, 1 } ) deck.Rect( Kit.Steel, -x, s * (lip - 1.6f), x, s * lip );
+		for ( int i = 0; i < count; i++ )
+		{
+			var centre = V( -x + (i + .5f) * CrossPitch, 0 );
+			deck.Paint( Kit.Mint, compass.Select( way => centre + way * 5 ).ToArray() );
+			foreach ( var way in compass )
+				ArrowOut( deck, Kit.Mint, centre, way, way.x == 0 ? 25 : 38, 9, 8, 13 );
+		}
+		StripBody( shell, deck, x );
+	}
+
+	const float StripLip = 1.4f;
+
+	static void StripBody( Shell shell, Sheet deck, float x )
+	{
+		const float y = StripWidth / 2, lip = y - StripLip;
 		deck.Emit( shell, p => new Vector3( p.x, p.y, StripTop ) );
 		var end = new[] { V( -y, 0 ), V( y, 0 ), V( y, 1 ), V( lip, StripTop ), V( -lip, StripTop ), V( -y, 1 ) };
 		foreach ( int s in new[] { -1, 1 } )
@@ -421,6 +457,16 @@ public static partial class PieceShapes
 		deck.Emit( shell, p => new Vector3( p.x, p.y, PadTop ) );
 	}
 
+	static void LaunchAnyWay( Shell shell, Vector3 size )
+	{
+		var deck = Plate( shell, size.x / 2, 5, 1.3f, PadTop, Kit.Marine );
+		deck.Paint( Kit.Rubber, Sheet.Clipped( Rect( 25, 25, -25 ), 6 ) );
+		deck.Paint( Kit.Steel, Circle( Vector2.Zero, 5.6f, 12, .5f ) );
+		deck.Paint( Kit.Lamp, Circle( Vector2.Zero, 4, 12, .5f ) );
+		foreach ( var way in compass ) ArrowOut( deck, Kit.Lamp, Vector2.Zero, way, 24, 7, 6.5f, 8.5f );
+		deck.Emit( shell, p => new Vector3( p.x, p.y, PadTop ) );
+	}
+
 	/// <summary>A square-on target with a pyramid that points out of the wall.</summary>
 	static void Rebound( Shell shell, Vector3 size )
 	{
@@ -455,31 +501,15 @@ public static partial class PieceShapes
 	// ---- Previews ----
 
 	/// <summary>The edges a player needs to see to judge a part's shape.</summary>
-	public static List<(Vector3 A, Vector3 B)> Edges( PieceKind kind )
+	public static List<(Vector3 A, Vector3 B)> Edges( PieceInfo info )
 	{
-		var info = PieceInfo.Of( kind );
+		if ( info.Track != null ) return BankEdges( info.Track ).ToList();
 		var lines = new List<(Vector3, Vector3)>();
 		void Loop( params Vector3[] p )
 		{
 			for ( int i = 0; i < p.Length; i++ ) lines.Add( (p[i], p[(i + 1) % p.Length]) );
 		}
 		float x = info.Size.x / 2, y = info.Size.y / 2, z = info.Size.z;
-		if ( kind == PieceKind.BankedTurn )
-		{
-			const int n = BankedTurn.Arc;
-			for ( int i = 0; i < n; i++ )
-			{
-				Vector3 a = BankedTurn.Point( i / (float)n, 1 ), b = BankedTurn.Point( (i + 1) / (float)n, 1 );
-				lines.Add( (a, b) );
-				if ( a.z + b.z > 1 ) lines.Add( (a.WithZ( 0 ), b.WithZ( 0 )) );
-				lines.Add( (BankedTurn.Point( i / (float)n, 0 ), BankedTurn.Point( (i + 1) / (float)n, 0 )) );
-			}
-			lines.Add( (BankedTurn.Point( 0, 0 ), BankedTurn.Point( 0, 1 )) );
-			lines.Add( (BankedTurn.Point( 1, 0 ), BankedTurn.Point( 1, 1 )) );
-			var top = BankedTurn.Point( .5f, 1 );
-			lines.Add( (top.WithZ( 0 ), top) );
-			return lines;
-		}
 		Loop( new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 ) );
 		if ( info.Prop )
 		{
@@ -487,6 +517,25 @@ public static partial class PieceShapes
 			float w = MathF.Min( 9, y * .5f );
 			lines.Add( (new( x + 3, -w, 0 ), new( x + 3 + w, 0, 0 )) );
 			lines.Add( (new( x + 3, w, 0 ), new( x + 3 + w, 0, 0 )) );
+			return lines;
+		}
+		if ( info.Kind == PieceKind.CornerRamp )
+		{
+			var peak = new Vector3( x, y, z );
+			foreach ( var foot in new Vector3[] { new( -x, -y, 0 ), new( x, -y, 0 ), new( x, y, 0 ), new( -x, y, 0 ) } ) lines.Add( (foot, peak) );
+			return lines;
+		}
+		if ( info.Curve is Curve curve )
+		{
+			var profile = Enumerable.Range( 0, curve.Segments + 1 ).Select( curve.Corner ).Append( new Vector2( x, z ) ).ToArray();
+			foreach ( int s in new[] { -1, 1 } )
+			{
+				for ( int i = 1; i < profile.Length; i++ )
+					lines.Add( (new( profile[i - 1].x, s * y, profile[i - 1].y ), new( profile[i].x, s * y, profile[i].y )) );
+				lines.Add( (new( x, s * y, 0 ), new( x, s * y, z )) );
+			}
+			lines.Add( (new( profile[^2].x, -y, z ), new( profile[^2].x, y, z )) );
+			lines.Add( (new( x, -y, z ), new( x, y, z )) );
 			return lines;
 		}
 		if ( info.Rise > 0 )
@@ -508,13 +557,12 @@ public static partial class PieceShapes
 
 	/// <summary>White line work for previews and selection. With paint it also carries the arrows and stripes,
 	/// lifted a hair off the surface, so direction stays readable on a plain glass ghost.</summary>
-	public static Facets Lines( PieceKind kind, bool paint )
+	public static Facets Lines( PieceInfo info, bool paint )
 	{
-		var info = PieceInfo.Of( kind );
 		var white = new Color32( 255, 255, 255, 255 );
 		var skin = new Facets();
-		float thick = info.Pad || info.Prop ? .6f : info.Size.x > 120 ? 1.6f : .8f;
-		foreach ( var (a, b) in Edges( kind ) )
+		float thick = info.Zone ? 5 : info.Pad || info.Prop ? .6f : info.Size.x > 120 ? 1.6f : .8f;
+		foreach ( var (a, b) in Edges( info ) )
 		{
 			var way = b - a;
 			if ( way.Length < .1f ) continue;
@@ -523,7 +571,7 @@ public static partial class PieceShapes
 		}
 		for ( int i = 0; i < skin.Vertices.Count; i++ ) skin.Vertices[i] = skin.Vertices[i] with { Color = white };
 		if ( !paint || info.Prop ) return skin;
-		foreach ( var (a, b, c, n, tint) in Triangles( Make( kind ) ) )
+		foreach ( var (a, b, c, n, tint) in Triangles( Make( info ) ) )
 			if ( Same( tint, Kit.Ivory ) || Same( tint, Kit.Lamp ) || Same( tint, Kit.Mint ) )
 				skin.Face( a + n * .3f, b + n * .3f, c + n * .3f, white );
 		return skin;
