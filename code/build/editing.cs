@@ -17,6 +17,52 @@ public static class Editing
 		return box;
 	}
 
+	/// <summary>The middle of a set at the height it stands on. Structures count before plates and props.</summary>
+	public static Vector3 FootOf( IReadOnlyList<Piece> parts )
+	{
+		if ( Root( parts ) is Piece root && !KeepsAngle( root ) ) return root.Position;
+		var box = StandingBounds( parts );
+		return box.Center.WithZ( box.Mins.z );
+	}
+
+	/// <summary>The point a set turns round. However often the set is turned, this stays in the same place.</summary>
+	public static Vector3 MiddleOf( IReadOnlyList<Piece> parts )
+	{
+		var hosts = parts.Where( p => p.Info.OnGrid ).DefaultIfEmpty( parts[0] ).ToArray();
+		return hosts.Aggregate( Vector3.Zero, ( sum, p ) => sum + Solids.Bounds( p ).Center ) / hosts.Length;
+	}
+
+	/// <summary>Turned to an angle of its own, which no grid or neighbour may change.</summary>
+	static bool KeepsAngle( Piece part ) => part.Info.OnGrid && Placing.QuarterOf( part.Rotation ) < 0 && !Runs.CanJoin( part );
+
+	static BBox StandingBounds( IReadOnlyList<Piece> parts )
+	{
+		var solid = parts.Where( p => p.Info.Structure ).ToArray();
+		return Bounds( solid.Length > 0 ? solid : parts );
+	}
+
+	/// <summary>Plates and props need a surface, so on their own they cannot hang in the air.</summary>
+	public static bool CanHang( IReadOnlyList<Piece> parts )
+	{
+		var ids = parts.Select( p => p.Id ).ToHashSet();
+		return parts.All( p => p.Info.OnGrid || ids.Contains( p.Mount ) );
+	}
+
+	/// <summary>True when nothing in the set stands on the ground or on a part outside the set.</summary>
+	public static bool HangsInAir( Course course, IReadOnlyList<Piece> parts )
+	{
+		const float Touching = 1;
+		var ids = parts.Select( p => p.Id ).ToHashSet();
+		bool OnGround( Piece p ) => !KeepsAngle( p ) && p.Position.z <= Placing.Level( course.Ground, p.Info, p.Position, Math.Max( 0, Placing.QuarterOf( p.Rotation ) ) ) + Touching;
+		bool OnPart( Piece p )
+		{
+			var box = Solids.Bounds( p );
+			var under = new BBox( box.Mins + new Vector3( Touching, Touching, -Touching ), (box.Maxs - Touching).WithZ( box.Mins.z ) );
+			return course.Near( under ).Any( other => other.Info.Structure && !ids.Contains( other.Id ) );
+		}
+		return CanHang( parts ) && !parts.Any( p => p.Info.OnGrid && (OnGround( p ) || OnPart( p )) );
+	}
+
 	/// <summary>Quarter turns about an upright axis through the pivot.</summary>
 	public static Piece[] Turned( IReadOnlyList<Piece> parts, Vector3 pivot, int quarters )
 	{
@@ -28,6 +74,27 @@ public static class Editing
 			var turn = q >= 0 ? Placing.Quarter( q + quarters ) : (Placing.Quarter( quarters ) * p.Rotation).Normal;
 			return p with { Position = pivot + Placing.Turn( p.Position - pivot, quarters ), Rotation = turn };
 		} ).ToArray();
+	}
+
+	/// <summary>Any turn about any axis through the pivot.</summary>
+	public static Piece[] Turned( IReadOnlyList<Piece> parts, Vector3 pivot, Vector3 axis, float degrees )
+	{
+		if ( degrees == 0 ) return parts.ToArray();
+		var turn = Rotation.FromAxis( axis, degrees );
+		return parts.Select( p => p with { Position = pivot + turn * (p.Position - pivot), Rotation = Placing.Tidied( turn * p.Rotation ) } ).ToArray();
+	}
+
+	/// <summary>Zones and the areas of flags are always level.</summary>
+	public static bool CanTilt( IReadOnlyList<Piece> parts ) => CanHang( parts ) && !parts.Any( p => p.Info.Zone || p.Info.Flag );
+
+	/// <summary>Quarter turns of a set round its own middle. It keeps its place between the grid lines.</summary>
+	public static Piece[] TurnedTogether( IReadOnlyList<Piece> parts, int quarters )
+	{
+		var box = StandingBounds( parts );
+		var turned = Turned( parts, MiddleOf( parts ), quarters );
+		var off = (StandingBounds( turned ).Mins - box.Mins) / Placing.Grid;
+		var shift = new Vector3( MathF.Round( off.x ) - off.x, MathF.Round( off.y ) - off.y, 0 ) * Placing.Grid;
+		return Shifted( turned, shift );
 	}
 
 	/// <summary>The same part as another type, on the same spot.</summary>
@@ -42,11 +109,22 @@ public static class Editing
 	public static IEnumerable<Change> Changed( Course course, IReadOnlyList<Piece> parts, Func<Piece, Piece> change ) =>
 		Ways( course, parts, change ).Select( steps => WithMounted( course, steps ) );
 
+	/// <summary>The same change with the side opposite to the grip held still, whether or not there is room for it.</summary>
+	public static Change Pulled( Course course, IReadOnlyList<Piece> parts, Func<Piece, Piece> change, Grip grip ) =>
+		WithMounted( course, AllBanks( parts ) ? Runs.Rebuilt( course, parts, change, towardsEnd: grip.Edge != Edge.Start ) : KeepingCorner( parts, change, CornerOpposite( grip.Pull ) ) );
+
+	static Vector3 CornerOpposite( Vector3 pull ) => new( pull.x < 0 ? 1 : -1, pull.y < 0 ? 1 : -1, 0 );
+
+	public static bool AllBanks( IReadOnlyList<Piece> parts ) => parts.All( Runs.CanJoin );
+
+	static IReadOnlyList<Runs.Step> KeepingCorner( IReadOnlyList<Piece> parts, Func<Piece, Piece> change, Vector3 corner ) =>
+		parts.Select( p => new Runs.Step( p, Lined( p, change( p ), corner ) ) ).ToArray();
+
 	/// <summary>Runs of banks stay joined. Other structures grow away from one corner, so they stay on the grid.</summary>
 	static IEnumerable<IReadOnlyList<Runs.Step>> Ways( Course course, IReadOnlyList<Piece> parts, Func<Piece, Piece> change )
 	{
-		var corner = corners.Select( c => parts.Select( p => new Runs.Step( p, Lined( p, change( p ), c ) ) ).ToArray() );
-		if ( parts.Any( p => p.Info.Track == null ) ) return corner;
+		var corner = corners.Select( c => KeepingCorner( parts, change, c ) );
+		if ( !AllBanks( parts ) ) return corner;
 		bool Alters( PieceSetting end ) => parts.Any( p => change( p ).Settings[end] != p.Settings[end] );
 		// The banks beyond an end that curves differently have to follow it. Otherwise the fewer that move, the better.
 		var runs = new[] { true, false }.Select( towardsEnd => (Steps: Runs.Rebuilt( course, parts, change, towardsEnd ), Kinks: Alters( towardsEnd ? PieceSetting.StartRise : PieceSetting.EndRise )) );
@@ -70,7 +148,7 @@ public static class Editing
 
 	/// <summary>A plate or prop that stays on the same face of its host. It keeps its place in the world as far as the
 	/// face still reaches there.</summary>
-	static Piece Carried( Piece part, Piece host, Piece changed )
+	public static Piece Carried( Piece part, Piece host, Piece changed )
 	{
 		if ( host.Info == changed.Info ) return host.Pose == changed.Pose ? part : Follow( new[] { part }, host, changed )[0];
 		// A bank can swing round under its plates. Everything else stays where it is.
@@ -176,7 +254,7 @@ public static class Editing
 		var skip = copy ? null : parts.Select( p => p.Id ).ToHashSet();
 		problem = null;
 		Piece[] result;
-		if ( Root( parts ) is Piece root )
+		if ( Root( parts ) is Piece root && !KeepsAngle( root ) )
 		{
 			var spot = Placing.At( course, aim, hand with { Kind = root.Kind, Settings = root.Settings }, skip );
 			problem = spot.Problem;
@@ -189,7 +267,7 @@ public static class Editing
 		}
 
 		var solid = parts.Where( p => p.Info.Structure ).ToArray();
-		var box = Bounds( solid.Length > 0 ? solid : parts );
+		var box = StandingBounds( parts );
 		var pivot = ((box.Mins + box.Maxs) / 2).WithZ( box.Mins.z );
 		var size = box.Maxs - box.Mins;
 		if ( hand.Quarters % 2 != 0 ) size = new( size.y, size.x, size.z );
@@ -214,10 +292,11 @@ public static class Editing
 			var shift = (at - pivot).WithZ( 0 );
 			foreach ( var p in turned )
 			{
-				if ( !p.Info.Structure || p.Position.z > box.Mins.z + 51 ) continue;
+				if ( !p.Info.Structure || KeepsAngle( p ) || p.Position.z > box.Mins.z + 51 ) continue;
 				float level = Placing.Level( course.Ground, p.Info, p.Position + shift, Math.Max( 0, Placing.QuarterOf( p.Rotation ) ) );
 				at.z = MathF.Max( at.z, level - (p.Position.z - box.Mins.z) );
 			}
+			if ( at.z == float.MinValue ) at.z = course.Ground.HeightAt( at );
 		}
 		result = Shifted( turned, at - pivot );
 

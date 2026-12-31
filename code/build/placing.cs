@@ -39,10 +39,22 @@ public static class Placing
 	};
 	static Vector3 Way( int q ) => Turn( Vector3.Forward, q );
 
+	public static bool IsUpright( Rotation r ) => r.Up.z >= .9999f;
+
+	/// <summary>Exactly a quarter turn when it is as good as one.</summary>
+	public static Rotation Tidied( Rotation r ) => QuarterOf( r ) is >= 0 and var quarter ? Quarter( quarter ) : r.Normal;
+
+	/// <summary>Whole grid squares sideways and whole layers up.</summary>
+	public static Vector3 InSteps( Vector3 shift )
+	{
+		static float Whole( float length, float step ) => MathF.Round( length / step ) * step;
+		return new( Whole( shift.x, Grid ), Whole( shift.y, Grid ), Whole( shift.z, Layer ) );
+	}
+
 	/// <summary>0 to 3 for an upright quarter turn, otherwise -1.</summary>
 	public static int QuarterOf( Rotation r )
 	{
-		if ( r.Up.z < .9999f ) return -1;
+		if ( !IsUpright( r ) ) return -1;
 		var f = r.Forward;
 		for ( int q = 0; q < 4; q++ )
 			if ( Vector3.Dot( f, Way( q ) ) > .9999f ) return q;
@@ -97,7 +109,7 @@ public static class Placing
 	/// <summary>Aimed at another bank it carries on the run. Anywhere else it starts like a straight one would, and bends from there.</summary>
 	static Spot InRun( Course course, Aim aim, Hand hand, IReadOnlySet<int> skip )
 	{
-		if ( hand.Quarters == 0 && course.Find( aim.Piece ) is { Info.Track: not null } host )
+		if ( hand.Quarters == 0 && course.Find( aim.Piece ) is Piece host && Runs.CanJoin( host ) )
 			return new( Runs.Extended( course, host, hand.NewPiece( default, Rotation.Identity ), aim.Point, skip ) );
 		var straight = Structure( course, aim, hand with { Settings = hand.Settings.Straight }, skip ).Piece;
 		return new( Runs.Bent( straight, hand.Settings, hand.Fine * Degrees ) );

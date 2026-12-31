@@ -12,7 +12,13 @@ public sealed partial class Builder
 		get => carriedParts;
 		set { carriedParts = value; carriedIds = value?.Select( p => p.Id ).ToArray(); }
 	}
+	/// <summary>What the player picked up, without whatever is fixed to it.</summary>
+	int[] pickedUp = Array.Empty<int>();
 	bool copying, boxing, boxed;
+	/// <summary>Overhead only: where on screen the button went down.</summary>
+	Vector2 pressedAt;
+	/// <summary>Overhead only: a zone can cover a whole course, so a drag that starts on one draws a box.</summary>
+	bool GrabbedUnselectedZone => !selected.Contains( grabbed ) && course.Find( grabbed )?.Info.Zone == true;
 	/// <summary>The part the button went down on, and where the crosshair was then.</summary>
 	int grabbed;
 	Vector3 grabLook;
@@ -76,7 +82,8 @@ public sealed partial class Builder
 
 	void PickUp( IEnumerable<int> ids, bool copy )
 	{
-		var parts = course.WithMounted( ids ).ToArray();
+		pickedUp = ids.ToArray();
+		var parts = course.WithMounted( pickedUp ).ToArray();
 		if ( parts.Length == 0 ) return;
 		if ( parts.Length > Change.MaxPieces ) { session.Notify( $"{Change.MaxPieces} parts is the most you can move at once" ); return; }
 		selected.Clear();
@@ -86,6 +93,7 @@ public sealed partial class Builder
 		plan = null;
 		planKey = default;
 		hand = Editing.Root( parts ) is Piece root ? Editing.Holding( root ) : new( PieceKind.Block );
+		carriedHeight = overhead && WorkHeight == null ? HeightInAir( parts ) : null;
 	}
 
 	void SwitchMode()
@@ -103,8 +111,16 @@ public sealed partial class Builder
 		var parts = SelectionWith( grabbed );
 		if ( !Input.Down( "Attack1" ) )
 		{
+			int clicked = grabbed;
 			grabbed = 0;
-			OpenPanel( parts );
+			if ( !overhead ) OpenPanel( parts );
+			else if ( Input.Down( "Run" ) ) Toggle( clicked );
+			else OpenPanel( new[] { clicked } );
+		}
+		else if ( overhead && GrabbedUnselectedZone && (Mouse.Position - pressedAt).Length > HandleView.ClickPixels )
+		{
+			grabbed = 0;
+			boxing = true;
 		}
 		else if ( (Eye.Forward - grabLook).Length > DragTurn )
 		{
@@ -113,6 +129,24 @@ public sealed partial class Builder
 			dragCarry = carried != null;
 			Learn( "drag" );
 		}
+	}
+
+	void Toggle( int id )
+	{
+		if ( !selected.Remove( id ) ) selected.Add( id );
+		OpenPanel( selected );
+	}
+
+	/// <summary>On a part it is a click or a drag of the selection. Beside every part it begins a box. Shift keeps what
+	/// was selected already.</summary>
+	void PressFromAbove( int over )
+	{
+		if ( !Input.Down( "Run" ) && !selected.Contains( over ) ) selected.Clear();
+		pressedAt = Mouse.Position;
+		boxed = false;
+		boxing = over == 0;
+		grabbed = over;
+		grabLook = Eye.Forward;
 	}
 
 	void DeleteAimed( int over )
@@ -143,8 +177,10 @@ public sealed partial class Builder
 
 		if ( boxing )
 		{
-			if ( BuildView.Free || !Input.Down( "Attack1" ) ) Box( marks );
+			if ( overhead ) BoxOnScreen( marks );
+			else if ( BuildView.Free || !Input.Down( "Attack1" ) ) Box( marks );
 		}
+		else if ( Click && overhead ) PressFromAbove( over );
 		else if ( Click )
 		{
 			if ( Input.Down( "Run" ) )
@@ -182,12 +218,27 @@ public sealed partial class Builder
 		else
 		{
 			// Always there, so nobody has to remember how to delete.
-			var mode = Deleting ? "Right click to edit" : "Right click to delete";
-			var tips = selected.Count + over == 0 ? Join( Tips( ("select", "Shift + drag  Select several") ), mode )
+			var mode = overhead ? "" : Deleting ? "Right click to edit" : "Right click to delete";
+			var tips = selected.Count + over == 0 ? Join( Tips( ("select", overhead ? "Drag a box  Select several" : "Shift + drag  Select several") ), mode )
 				: Deleting ? Join( Tips( ("delete", "Click  Delete") ), mode )
 				: Join( FlagTip( over ), Tips( ("change", "Click  Change"), ("drag", "Drag  Move"), ("copy", "C  Copy") ), mode );
 			Hint = selected.Count > 1 ? Join( $"{selected.Count} parts", tips ) : tips;
 		}
+	}
+
+	/// <summary>Every part whose middle is inside the rectangle on screen.</summary>
+	void BoxOnScreen( HashSet<int> marks )
+	{
+		boxed |= (Mouse.Position - pressedAt).Length > HandleView.ClickPixels;
+		if ( boxed ) marks.UnionWith( Handles.PartsBetween( pressedAt, Mouse.Position, course ).Take( Editing.Limit ) );
+		if ( Input.Down( "Attack1" ) ) return;
+		boxing = false;
+		if ( boxed )
+		{
+			Learn( "select" );
+			selected.UnionWith( marks );
+		}
+		OpenPanel( selected );
 	}
 
 	/// <summary>Shift held down: a click toggles one part, a drag takes everything in the rectangle.</summary>
@@ -243,6 +294,50 @@ public sealed partial class Builder
 		CourseView.Current?.Highlight( copying ? null : carried.Select( p => p.Id ) );
 		Count = carried.Length;
 
+		if ( WantsLift && Editing.CanHang( carried ) ) LiftCarried();
+		else CarryAlong( root );
+		if ( dragCarry && !Input.Down( "Attack1" ) )
+		{
+			PutDownDragged();
+			return;
+		}
+		if ( Click && plan != null )
+		{
+			if ( plan.Change == null ) session.Notify( plan.Problem );
+			else if ( !copying && plan.Pieces.SequenceEqual( carried ) ) Drop();
+			else if ( Send( plan.Change ) )
+			{
+				// A copy stays in hand for the next stamp. A moved set is put down.
+				planKey = default;
+				if ( !copying ) Drop();
+			}
+			return;
+		}
+		Hint = plan?.Problem ?? Tips( ("rotate", "R  Rotate"), ("lift", overhead && !dragCarry ? "Shift  Up or down" : "") );
+	}
+
+	void PutDownDragged()
+	{
+		dragCarry = false;
+		if ( plan?.Problem != null ) session.Notify( plan.Problem );
+		else if ( plan?.Change != null && !plan.Pieces.SequenceEqual( carried ) ) Send( plan.Change );
+		Drop();
+		if ( overhead ) OpenPanel( pickedUp );
+	}
+
+	void PreviewCarried( Piece[] placed, string problem = null )
+	{
+		recheck = .25f;
+		var change = Editing.Stamp( carried, placed, copying );
+		problem ??= course.Check( change, session.Bodies().ToArray() );
+		plan = new() { Pieces = placed, Change = problem == null ? change : null, Problem = problem };
+		ShowGhosts( placed, _ => problem == null ? GhostLook.Selected : GhostLook.Invalid );
+	}
+
+	/// <summary>The set follows the aim over whatever is there.</summary>
+	void CarryAlong( Piece? root )
+	{
+		EndLift();
 		var skip = copying ? null : carried.Select( p => p.Id ).ToHashSet();
 		var aim = Aimed( Placing.Targets( root?.Kind ?? PieceKind.Block, skip ), root?.Info.OnGrid ?? carried.Any( p => p.Info.OnGrid ) );
 		if ( carried.Any( p => p.Info.OnGrid ) ) ShowGrid( aim );
@@ -259,36 +354,9 @@ public sealed partial class Builder
 			{
 				var placed = Editing.Place( course, carried, aim, hand, copying, out var problem );
 				if ( plan == null || recheck || planKey.Revision != key.Revision || planKey.X != key.X || !plan.Pieces.SequenceEqual( placed ) )
-				{
-					recheck = .25f;
-					var change = Editing.Stamp( carried, placed, copying );
-					problem ??= course.Check( change, session.Bodies().ToArray() );
-					plan = new() { Pieces = placed, Change = problem == null ? change : null, Problem = problem };
-					ShowGhosts( placed, _ => problem == null ? GhostLook.Selected : GhostLook.Invalid );
-				}
+					PreviewCarried( placed, problem );
 				planKey = key;
 			}
 		}
-		if ( dragCarry && !Input.Down( "Attack1" ) )
-		{
-			dragCarry = false;
-			if ( plan?.Problem != null ) session.Notify( plan.Problem );
-			else if ( plan?.Change != null && !plan.Pieces.SequenceEqual( carried ) ) Send( plan.Change );
-			Drop();
-			return;
-		}
-		if ( Click && plan != null )
-		{
-			if ( plan.Change == null ) session.Notify( plan.Problem );
-			else if ( !copying && plan.Pieces.SequenceEqual( carried ) ) Drop();
-			else if ( Send( plan.Change ) )
-			{
-				// A copy stays in hand for the next stamp. A moved set is put down.
-				planKey = default;
-				if ( !copying ) Drop();
-			}
-			return;
-		}
-		Hint = plan?.Problem ?? Tips( ("rotate", "R  Rotate") );
 	}
 }

@@ -41,7 +41,8 @@ public sealed record PieceOption( PieceSetting Setting, string Name, float Stand
 	/// <summary>Something that goes as far one way as the other.</summary>
 	public static PieceOption Angle( PieceSetting setting, string name, float step, float most ) => Side( setting, name, 0, step, -most, most );
 
-	public bool IsAngle => Setting is PieceSetting.Turn or PieceSetting.EndRise or PieceSetting.StartRise;
+	public bool IsAngle => Bends( Setting );
+	public static bool Bends( PieceSetting setting ) => setting is PieceSetting.Turn or PieceSetting.EndRise or PieceSetting.StartRise;
 	public float Value( PieceSettings settings ) => Standard + Step * settings[Setting];
 	public int Nearest( float value ) => Math.Clamp( (int)MathF.Round( (value - Standard) / Step ), Fewest, Most );
 	/// <summary>Where a slider stands, 0 to 1, and back again.</summary>

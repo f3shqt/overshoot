@@ -47,6 +47,7 @@ public readonly record struct Aim( bool Hit, Vector3 Point, Vector3 Normal, int 
 	/// <summary>The point is on the overhead working plane, not on the ground.</summary>
 	public bool Air { get; init; }
 
+	public static Aim InAir( Vector3 point, Vector3 eye ) => new( true, point, Vector3.Up, 0, null, (point - eye).Length, eye ) { Air = true };
 	public static Aim OnGround( Vector3 point, Vector3 normal, Vector3 eye = default ) => new( true, point, normal, 0, null, 0, eye );
 }
 
@@ -155,7 +156,7 @@ public static class Aiming
 		var aim = Cast( course, from, look, reach, filter );
 		float t = MathF.Abs( look.z ) < .001f ? -1 : (height - from.z) / look.z;
 		if ( t <= 0 || t > reach || aim.Piece != 0 && aim.Distance <= t ) return aim;
-		return new Aim( true, (from + look * t).WithZ( height ), Vector3.Up, 0, null, t, from ) { Air = true };
+		return Aim.InAir( (from + look * t).WithZ( height ), from );
 	}
 
 	/// <summary>First downward crossing of solid ground. Undersides of islands do not count.</summary>

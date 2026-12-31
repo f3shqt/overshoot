@@ -55,7 +55,9 @@ public sealed partial class Builder
 		}
 		else
 		{
-			var aim = Aimed( Placing.Targets( hand.Kind ), info.OnGrid );
+			bool lifts = WantsLift && info.OnGrid && plan != null;
+			if ( !lifts ) EndLift();
+			var aim = lifts ? LiftHand() : Aimed( Placing.Targets( hand.Kind ), info.OnGrid );
 			if ( info.OnGrid ) ShowGrid( aim );
 			else grid?.Hide();
 			if ( !aim.Hit )
@@ -81,6 +83,7 @@ public sealed partial class Builder
 			if ( Click && plan != null )
 			{
 				dragging = true;
+				if ( lift != null && Eye.Forward.z < 0 ) dragPoint = MouseAtHeight( dragPoint.z );
 				dragCount = (0, 0);
 				gateEnd = null;
 			}

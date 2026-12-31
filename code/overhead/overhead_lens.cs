@@ -83,17 +83,25 @@ public readonly record struct OverheadLens( Vector3 Focus, float Yaw, float Pitc
 /// <summary>The height structures are placed at in the air, in the same layers the parts use.</summary>
 public static class WorkLevel
 {
-	public const float Step = 25;
+	public const float Step = Placing.Layer;
+
+	/// <summary>The lowest height to build on here.</summary>
+	public static float Floor( Course course, Vector3 at ) => course.Ground.Solid( at ) ? course.Ground.HeightAt( at ) : course.Preset.KillZ + 100;
+
+	/// <summary>Null means the ground.</summary>
+	public static float? Above( float ground, float height, float ceiling ) =>
+		height <= LayerUnder( ground ) ? null : MathF.Min( height, LayerUnder( ceiling - Step ) );
+
+	static float LayerUnder( float height ) => MathF.Floor( height / Step + .001f ) * Step;
 
 	/// <summary>Null means the ground. The first step up from it is the next whole layer.</summary>
 	public static float? Move( float? now, float ground, int steps, float ceiling )
 	{
 		if ( steps == 0 ) return now;
-		float floor = MathF.Floor( ground / Step + .001f ) * Step;
+		float floor = LayerUnder( ground );
 		float from = now is float level ? MathF.Round( level / Step ) * Step : floor;
 		// Over a hill that is higher than the level, start again from the hill.
 		if ( steps > 0 ) from = MathF.Max( from, floor );
-		float next = from + steps * Step;
-		return next <= floor ? null : MathF.Min( next, MathF.Floor( ceiling / Step ) * Step );
+		return Above( ground, from + steps * Step, ceiling );
 	}
 }

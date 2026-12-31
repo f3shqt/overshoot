@@ -301,6 +301,7 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	/// <summary>The height looked at drifts with the ground, or with the level being built on.</summary>
 	void Follow()
 	{
+		if ( Builder.Current?.NeedsSteadyView == true ) return;
 		var ground = course.Ground;
 		var at = goal.Focus;
 		float want = at.z;
@@ -344,10 +345,10 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( !builder.IsValid() ) return;
 		var aim = builder.WorkHeight is float level ? Aiming.OnPlane( course, BuildView.Cursor.Position, BuildView.Cursor.Forward, Reach, level ) : Under();
 		var at = aim.Hit ? aim.Point : goal.Focus;
-		float ground = course.Ground.Solid( at ) ? course.Ground.HeightAt( at ) : course.Preset.KillZ + 100;
+		float ground = WorkLevel.Floor( course, at );
 		// Over a gap between islands, start at the height being looked at.
 		if ( builder.WorkHeight == null && !course.Ground.Solid( at ) ) builder.WorkHeight = MathF.Round( goal.Focus.z / WorkLevel.Step ) * WorkLevel.Step;
-		builder.WorkHeight = WorkLevel.Move( builder.WorkHeight, ground, steps, course.Preset.Ceiling - 25 );
+		builder.WorkHeight = WorkLevel.Move( builder.WorkHeight, ground, steps, course.Preset.Ceiling );
 	}
 
 	void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
@@ -403,8 +404,8 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	void Plane()
 	{
 		var builder = Builder.Current;
-		if ( !builder.IsValid() || builder.WorkHeight is not float level || !builder.Building ) { plane?.Hide(); return; }
-		var pieces = builder.PreviewPieces;
+		var pieces = builder.IsValid() ? builder.PreviewPieces : Array.Empty<Piece>();
+		if ( !builder.IsValid() || builder.BuildHeight is not float level || !builder.Building && pieces.Count == 0 ) { plane?.Hide(); return; }
 		Vector3 at;
 		if ( pieces.Count > 0 )
 		{
@@ -441,15 +442,14 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		}
 		if ( Dropping ) { shown = ""; Hint = "Click where to land"; return; }
 		shown = builder.Hint ?? "";
-		if ( !builder.Building ) shown = First;
+		if ( !builder.Building ) shown = First + (shown.Length > 0 ? Between + shown : "");
 		else if ( builder.WorkHeight is float level )
 		{
 			// Measured from the ground below the part, which is what the eye compares it with.
 			var at = builder.PreviewPieces.Count > 0 ? builder.PreviewPieces[0].Position : goal.Focus;
-			float up = course.Ground.Solid( at ) ? level - course.Ground.HeightAt( at ) : level;
-			shown = $"Height {up:0}" + (shown.Length > 0 ? Between + shown : "");
+			shown = $"Height {builder.HeightAboveGround( at.WithZ( level ) ):0}" + (shown.Length > 0 ? Between + shown : "");
 		}
-		else if ( builder.InHand is PieceKind kind && PieceInfo.Of( kind ).OnGrid ) shown += (shown.Length > 0 ? Between : "") + "Ctrl + wheel  Height";
+		else if ( builder.InHand is PieceKind kind && PieceInfo.Of( kind ).OnGrid ) shown += (shown.Length > 0 ? Between : "") + "Shift  Up into the air";
 		Hint = lessons.Filter( shown );
 	}
 
@@ -458,12 +458,11 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		"WASD" => !Input.AnalogMove.IsNearlyZero(),
 		"Wheel" => Input.MouseWheel.y != 0,
 		"Middle mouse" => Input.Down( "Orbit" ) && Mouse.Delta.Length > 1,
-		"Ctrl + wheel" => Input.Down( "Duck" ) && Input.MouseWheel.y != 0,
 		"R" => Input.Pressed( "Rotate" ),
 		"C" => Input.Pressed( "Duplicate" ),
 		"X" => Input.Pressed( "Delete" ),
 		"L" => Input.Pressed( "LinkFlags" ),
-		"Shift" => Input.Down( "Run" ) && Input.Pressed( "Attack1" ),
+		"Shift" => Input.Down( "Run" ) && Mouse.Delta.y != 0,
 		"Click" => Input.Pressed( "Attack1" ),
 		"Drag" => Builder.Current?.Count > 1 && Input.Released( "Attack1" ),
 		_ => false

@@ -6,14 +6,13 @@
 @namespace Overshoot
 @inherits Panel
 
-<root class="@(Open ? "open" : "")">
+<root class="@(Open && B.PanelTakesControl ? "open" : "")">
 	@if ( Open )
 	{
-		var info = PieceInfo.Of( B.PanelKind );
 		var family = PieceFamily.Of( B.PanelKind );
-		<div class="sheet">
-			<label class="title">@(B.PanelCount > 1 ? $"{B.PanelCount} {family.Name.ToLower()}s" : family.Name)</label>
-			@if ( family.Kinds.Count > 1 )
+		<div class="sheet" @ref="sheet">
+			<label class="title">@(B.PanelIsMixed ? $"{B.PanelCount} parts" : B.PanelCount > 1 ? $"{B.PanelCount} {family.Name.ToLower()}s" : family.Name)</label>
+			@if ( family.Kinds.Count > 1 && !B.PanelIsMixed )
 			{
 				<div class="types">
 					@foreach ( var kind in family.Kinds )
@@ -25,7 +24,7 @@
 					}
 				</div>
 			}
-			@foreach ( var choice in B.PanelOptions )
+			@foreach ( var choice in B.SliderOptions )
 			{
 				var option = choice;
 				<div class="option" @key="option.Setting">
@@ -38,11 +37,11 @@
 				<label class="problem">@B.PanelProblem</label>
 			}
 			<div class="actions">
-				@if ( B.CanTurn )
+				@if ( B.CanTurn && !B.HandlesOpen )
 				{
 					<div class="push" onclick=@( () => B.TurnEdited( 1 ) )><label>Rotate</label></div>
 				}
-				@if ( info.Options.Count > 0 )
+				@if ( B.PanelOptions.Any() )
 				{
 					<div class="push @(B.AtStandard ? "disabled" : "")" onclick=@( () => B.ResetSettings() )><label>Reset</label></div>
 				}
@@ -60,6 +59,21 @@
 {
 	Builder B => Builder.Current;
 	bool Open => B.IsValid() && B.PanelOpen;
+	Panel sheet;
+	/// <summary>The mouse is on the sheet itself, not beside it.</summary>
+	public static bool UnderMouse { get; private set; }
+
+	public override void Tick()
+	{
+		base.Tick();
+		UnderMouse = Open && sheet.IsValid() && sheet.Box.Rect.IsInside( Mouse.Position );
+	}
+
+	public override void OnDeleted()
+	{
+		base.OnDeleted();
+		UnderMouse = false;
+	}
 
 	protected override void OnMouseDown( MousePanelEvent e )
 	{
@@ -70,5 +84,5 @@
 	}
 
 	protected override int BuildHash() =>
-		Open ? HashCode.Combine( B.PanelKind, B.IsType( B.PanelKind ), B.PanelSettings, B.AtStandard, B.PanelProblem, B.PanelCount, B.ChangingHand, HashCode.Combine( B.CanTurn, B.PanelOptions.Select( B.NameOf ).FirstOrDefault( name => name.EndsWith( "end" ) ) ) ) : 0;
+		Open ? HashCode.Combine( B.PanelKind, B.IsType( B.PanelKind ), B.PanelSettings, B.AtStandard, B.PanelProblem, B.PanelCount, B.ChangingHand, HashCode.Combine( B.HandlesOpen, B.PanelIsMixed, B.CanTurn, B.PanelOptions.Select( B.NameOf ).FirstOrDefault( name => name.EndsWith( "end" ) ) ) ) : 0;
 }

@@ -1,7 +1,7 @@
 """Palette icons, rendered from the game's own meshes.
 
 Parts need <folder>/<name>.json, a triangle list that nothing in the repo exports at the moment. The ground
-tools (raise, lower, flatten, restore) need no input.
+tools (raise, lower, flatten, restore) and the select tool need no input.
 
 blender -b --factory-startup --python art_source/kit_icons.py -- <folder> [names]
 
@@ -103,7 +103,15 @@ def tool(name):
 
     up = [[(-13, 0), (13, 0), (13, 27), (-13, 27)], [(-34, 26), (34, 26), (0, 64)]]
     down = [[(x, 64 - y) for x, y in reversed(r)] for r in up]
-    if name == "raise":
+    if name == "select":
+        faces = []
+        x, y, z = 34, 30, 48
+        faces += [("paint_high", [(-x, -y, z), (x, -y, z), (x, y, z), (-x, y, z)]), ("paint", [(x, -y, 0), (x, y, 0), (x, y, z), (x, -y, z)]),
+                  ("paint", [(-x, -y, 0), (x, -y, 0), (x, -y, z), (-x, -y, z)])]
+        # The tail is thinner than the head, so the two never fight over the same face.
+        pieces(faces, [[(8, 26), (22, -8), (34, -3), (20, 31)]], at(-6, 58), 4)
+        pieces(faces, [[(0, 66), (0, 6), (44, 24)]], at(-6, 58), 6)
+    elif name == "raise":
         faces = turf(lambda i, j: 36 if centre(i, j) else 19 if inner(i, j) else 0)
         pieces(faces, up, at(41), 8)
     elif name == "lower":
@@ -128,7 +136,7 @@ def tool(name):
     return faces
 
 
-TOOLS = ("raise", "lower", "flatten", "restore")
+TOOLS = ("select", "raise", "lower", "flatten", "restore")
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:]

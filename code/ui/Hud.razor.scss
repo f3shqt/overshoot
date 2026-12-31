@@ -10,7 +10,7 @@ Hud {
 	font-weight: 700;
 	color: $text;
 
-	.dot, .notice, .hint, SpeedReadout, SpeedReadout label, RunTimer, RunTimer label, NameTags, .tag { pointer-events: none; }
+	.dot, .notice, .hint, SpeedReadout, SpeedReadout label, RunTimer, RunTimer label, NameTags, HandleLabel, .tag { pointer-events: none; }
 	.dot {
 		position: absolute;
 		left: 50%;
@@ -60,7 +60,7 @@ Hud {
 		&.idle { opacity: 0; }
 		.best { color: $accent; }
 	}
-	NameTags {
+	NameTags, HandleLabel {
 		position: absolute;
 		width: 100%;
 		height: 100%;
@@ -73,4 +73,5 @@ Hud {
 			white-space: nowrap;
 		}
 	}
+	HandleLabel .tag { transform: translateY(-50%); }
 }

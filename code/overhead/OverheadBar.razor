@@ -58,9 +58,9 @@
 					{
 						var key = item.Key;
 						int slot = Slot( key );
-						<div class="tool @(B.HeldItem == key ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )>
-							<img src="@item.Image" />
-							<label>@item.Name</label>
+						<div class="tool @(IsInUse( key ) ? "held" : "")" @key="key" onclick=@( () => Pick( key ) )>
+							<img src="@(key == BuildItem.Remote ? "/ui/kit/select.png" : item.Image)" />
+							<label>@(key == BuildItem.Remote ? "Select" : item.Name)</label>
 							@if ( slot >= 0 )
 							{
 								<label class="number">@(slot + 1)</label>
@@ -104,6 +104,9 @@
 		return -1;
 	}
 
+	/// <summary>Empty hands select as well, so that tool is lit for both.</summary>
+	bool IsInUse( string key ) => key == BuildItem.Remote ? B.EditsParts : B.HeldItem == key;
+
 	void Pick( string key )
 	{
 		if ( Editor?.Dropping == true ) Editor.Exit();
@@ -125,7 +128,7 @@
 	public override void Tick()
 	{
 		base.Tick();
-		OverheadEditor.OverPanel = Over( tray ) || Any( tabs ) || Any( friends );
+		OverheadEditor.OverPanel = Over( tray ) || Any( tabs ) || Any( friends ) || EditPanel.UnderMouse;
 		// A number key can take a part from a group that is not open.
 		var held = B.IsValid() ? B.HeldItem : "";
 		if ( held == followed ) return;

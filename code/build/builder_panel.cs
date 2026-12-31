@@ -25,13 +25,16 @@ public sealed partial class Builder
 	public int PanelCount => edited.Length;
 	public PieceKind PanelKind => ChangingHand ? hand.Kind : wanted[0].Kind;
 	public PieceSettings PanelSettings => ChangingHand ? hand.Settings : wanted[0].Settings;
+	/// <summary>Parts of different families only have moving, copying and deleting in common.</summary>
+	public bool PanelIsMixed => edited.Any( p => PieceFamily.Of( p.Kind ) != PieceFamily.Of( edited[0].Kind ) );
 	/// <summary>Every part in the panel is this type.</summary>
 	public bool IsType( PieceKind kind ) => PanelKind == kind && wanted.All( p => p.Kind == kind );
 	public bool AtStandard => PanelSettings == default && wanted.All( p => p.Settings == default );
 	/// <summary>Why the parts cannot be like this, or null.</summary>
 	public string PanelProblem { get; private set; }
-	/// <summary>A lone part turns on the spot. Several only do when that cannot pull them apart.</summary>
-	public bool CanTurn => (edited.Length == 1 || edited.Length > 1 && edited.All( p => p.Info.Pad )) && VisibleTurns().Any();
+	/// <summary>Plates turn on the spot, each on its own. Other parts turn together.</summary>
+	public bool CanTurn => TurnsTogether || (edited.Length == 1 || edited.Length > 1 && edited.All( p => p.Info.Pad )) && VisibleTurns().Any();
+	int StepsRound => TurnsTogether ? 4 : Editing.StepsRound( edited[0].Info );
 
 	static bool Changeable( PieceKind kind ) => PieceFamily.Of( kind ).Kinds.Count > 1 || PieceInfo.Of( kind ).Options.Count > 0;
 	bool CanChangeHand => InHand is PieceKind kind && Changeable( kind );
@@ -43,13 +46,13 @@ public sealed partial class Builder
 		var parts = ids.Select( course.Find ).OfType<Piece>().ToArray();
 		if ( parts.Length == 0 ) return;
 		if ( parts.Length > Change.MaxPieces ) { session.Notify( $"{Change.MaxPieces} parts is the most you can change at once" ); return; }
-		if ( parts.Any( p => PieceFamily.Of( p.Kind ) != PieceFamily.Of( parts[0].Kind ) ) ) { session.Notify( "Select one sort of part to change them together" ); return; }
 		Learn( "change" );
 		edited = wanted = parts;
 		draft = new();
 		PanelProblem = null;
 		awaiting = false;
 		PanelOpen = true;
+		if ( overhead ) selected.Clear();
 	}
 
 	void OpenPanelForHand()
@@ -65,6 +68,7 @@ public sealed partial class Builder
 	{
 		if ( !PanelOpen ) return;
 		PanelOpen = false;
+		ForgetHandle();
 		if ( !awaiting ) ForgetDraft();
 		edited = wanted = Array.Empty<Piece>();
 		throwLine?.Hide();
@@ -86,6 +90,7 @@ public sealed partial class Builder
 	{
 		get
 		{
+			if ( PanelIsMixed ) return Array.Empty<PieceOption>();
 			var options = PieceInfo.Of( PanelKind ).Options.Where( o => o.Setting != PieceSetting.Size || !IsGate );
 			return EndIsOnTheLeft ? options : options.OrderBy( o => o.Setting switch { PieceSetting.StartRise => 1, PieceSetting.EndRise => 2, PieceSetting.Turn => 3, _ => 0 } );
 		}
@@ -124,8 +129,11 @@ public sealed partial class Builder
 	public void Slide( PieceSetting setting, int steps )
 	{
 		if ( PanelSettings[setting] != steps || wanted.Any( p => p.Settings[setting] != steps ) )
-			Want( p => p.Info.Option( setting ) == null ? p : p with { Settings = p.Info.Settled( p.Settings.With( setting, steps ) ) } );
+			Want( p => WithSteps( p, setting, steps ) );
 	}
+
+	static Piece WithSteps( Piece part, PieceSetting setting, int steps ) =>
+		part.Info.Option( setting ) == null ? part : part with { Settings = part.Info.Settled( part.Settings.With( setting, steps ) ) };
 
 	public void ResetSettings()
 	{
@@ -143,13 +151,22 @@ public sealed partial class Builder
 			return;
 		}
 		var ways = Editing.Changed( course, edited, change ).ToArray();
-		var fitting = ways.FirstOrDefault( way => ProblemWith( way ) == null );
-		var last = draft;
-		draft = fitting ?? ways[0];
-		ShowFromCourse( last.Removed.ExceptBy( draft.Removed.Select( p => p.Id ), p => p.Id ) );
-		PanelProblem = fitting == null ? ProblemWith( draft ) : null;
-		wanted = draft.Added[..edited.Length];
-		CourseView.Current?.Show( draft.Added );
+		Propose( ways.FirstOrDefault( way => ProblemWith( way ) == null ) ?? ways[0] );
+	}
+
+	void ProposeOnce( Change change )
+	{
+		if ( !change.Added.SequenceEqual( draft.Added ) ) Propose( change );
+	}
+
+	void Propose( Change change )
+	{
+		ShowFromCourse( draft.Removed.ExceptBy( change.Removed.Select( p => p.Id ), p => p.Id ) );
+		draft = change;
+		PanelProblem = ProblemWith( change );
+		var after = change.Added.ToDictionary( p => p.Id );
+		wanted = edited.Select( p => after[p.Id] ).ToArray();
+		CourseView.Current?.Show( change.Added );
 	}
 
 	/// <summary>The slider was let go, or a button was pressed.</summary>
@@ -192,7 +209,8 @@ public sealed partial class Builder
 	/// <summary>Steps after which the parts, or something fixed to them, look different.</summary>
 	IEnumerable<int> VisibleTurns()
 	{
-		var steps = Enumerable.Range( 1, Editing.StepsRound( edited[0].Info ) - 1 );
+		var steps = Enumerable.Range( 1, StepsRound - 1 );
+		if ( TurnsTogether ) return steps;
 		bool carrying = edited.All( p => p.Info.Directionless ) && course.WithMounted( edited.Select( p => p.Id ) ).Count > edited.Length;
 		return carrying ? steps : steps.Where( step => edited.Any( p => Editing.LooksTurned( p, step ) ) );
 	}
@@ -200,6 +218,11 @@ public sealed partial class Builder
 	/// <summary>Whatever is fixed to a part turns with it.</summary>
 	Change EditedTurned( int steps )
 	{
+		if ( TurnsTogether )
+		{
+			var all = EditedWithMounted;
+			return new Change { Removed = all, Added = Editing.TurnedTogether( all, steps ) };
+		}
 		var before = new List<Piece>();
 		var after = new List<Piece>();
 		foreach ( var part in edited )
@@ -238,7 +261,8 @@ public sealed partial class Builder
 		}
 		else
 		{
-			PanelKeys();
+			if ( HandlesOpen ) HandlesUpdate();
+			else PanelKeys();
 			if ( PanelOpen ) Reload();
 			if ( !PanelOpen ) return;
 			CourseView.Current?.Highlight( wanted.Select( p => p.Id ), PanelProblem != null ? GhostLook.Invalid : GhostLook.Selected );
@@ -266,6 +290,7 @@ public sealed partial class Builder
 			return;
 		}
 		if ( now.SequenceEqual( edited ) ) return;
+		ForgetHandle();
 		edited = now;
 		ShowAsBuilt();
 	}

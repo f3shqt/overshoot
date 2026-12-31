@@ -12,6 +12,9 @@ public static class Runs
 		public bool Moves => Before != After;
 	}
 
+	/// <summary>Runs lie level. A bank that was tilted stands on its own.</summary>
+	public static bool CanJoin( Piece part ) => part.Info.Track != null && Placing.IsUpright( part.Rotation );
+
 	/// <summary>Degrees, always a whole number of plate turns, so that a chain never drifts.</summary>
 	static float YawOf( Rotation rotation )
 	{
@@ -85,7 +88,7 @@ public static class Runs
 	static Piece? Next( Course course, Piece bank, bool atEnd )
 	{
 		foreach ( var other in course.Near( JointOf( bank, atEnd, 0 ).At, bank.Info.Track.Depth / 2 + Together ) )
-			if ( other.Id != bank.Id && other.Info.Track != null && Meet( bank, other, atEnd ) ) return other;
+			if ( other.Id != bank.Id && CanJoin( other ) && Meet( bank, other, atEnd ) ) return other;
 		return null;
 	}
 

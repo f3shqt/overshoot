@@ -82,13 +82,13 @@ public sealed class RiderPresence : Component
 
 		var ray = BuildView.Aim( session.Camera );
 		float reach = overhead ? BuildView.Reach : LookReach;
-		var aim = overhead && builder.WorkHeight is float level
+		var aim = overhead && builder.BuildHeight is float level
 			? Aiming.OnPlane( session.Course, ray.Position, ray.Forward, reach, level )
 			: Aiming.Cast( session.Course, ray.Position, ray.Forward, reach );
 		var (parts, bulk, count) = PresenceState.Pack( builder.PreviewPieces );
 		var angles = session.Camera.WorldRotation.Angles();
 		byte hand = builder.InHand is PieceKind kind ? (byte)(kind + 1) : builder.Tool is GroundTool tool ? (byte)(PresenceState.Brush + (int)tool)
-			: builder.EditTool ? PresenceState.Select : PresenceState.Empty;
+			: builder.EditsParts ? PresenceState.Select : PresenceState.Empty;
 		return new()
 		{
 			Overhead = overhead, Eye = session.Camera.WorldPosition, Yaw = angles.yaw, Pitch = angles.pitch, Look = aim.Hit ? aim.Point : null,

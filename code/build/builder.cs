@@ -22,7 +22,9 @@ public sealed partial class Builder : Component
 	public GroundTool? Tool => BuildItem.Find( HeldItem )?.Tool;
 	public bool HoldsZone => InHand is PieceKind kind && PieceInfo.Of( kind ).Zone;
 	public bool EditTool => HeldItem == BuildItem.Remote;
-	/// <summary>The remote is set to delete whatever is clicked, instead of changing it.</summary>
+	/// <summary>Clicks change finished parts. From above, empty hands do that too.</summary>
+	public bool EditsParts => EditTool || BuildView.Overhead && !Building && OverheadEditor.Current?.Dropping != true;
+	/// <summary>The remote is set to delete whatever is clicked, instead of changing it. Never from above.</summary>
 	public bool Deleting { get; private set; }
 	/// <summary>Nine item keys. Empty for a free slot.</summary>
 	public IReadOnlyList<string> Hotbar => hotbar;
@@ -38,7 +40,7 @@ public sealed partial class Builder : Component
 	public float? BrushRadius => BrushCentre != null ? radius : null;
 	/// <summary>Overhead only. Structures go on this height unless the mouse is on a part. Null for the ground.</summary>
 	public float? WorkHeight { get; set; }
-	float? WorkPlane => BuildView.Overhead ? WorkHeight : null;
+	float? WorkPlane => BuildView.Overhead ? BuildHeight : null;
 
 	readonly string[] hotbar = BuildItem.Defaults.ToArray();
 	Session session;
@@ -141,6 +143,7 @@ public sealed partial class Builder : Component
 		ClosePanel();
 		Drop();
 		HeldItem = "";
+		Deleting = false;
 		Hint = "";
 	}
 
@@ -148,6 +151,7 @@ public sealed partial class Builder : Component
 	public bool Cancel()
 	{
 		if ( PaletteOpen ) { ClosePalette(); return true; }
+		if ( CancelHandle() ) return true;
 		if ( PanelOpen ) { ClosePanel(); return true; }
 		if ( StepBack() ) return true;
 		if ( !Building ) return false;
@@ -167,6 +171,8 @@ public sealed partial class Builder : Component
 	void Drop()
 	{
 		dragging = boxing = painting = dragCarry = false;
+		EndLift();
+		carriedHeight = null;
 		grabbed = 0;
 		gateEnd = null;
 		linkFrom = 0;
@@ -216,6 +222,8 @@ public sealed partial class Builder : Component
 		{
 			// A line begun from one view makes no sense in the other. The part itself stays in hand.
 			overhead = BuildView.Overhead;
+			Deleting = false;
+			ClosePanel();
 			Rest();
 		}
 		// From above, the overhead bar takes the palette's place.
@@ -227,16 +235,16 @@ public sealed partial class Builder : Component
 
 		Choose();
 		if ( Input.Pressed( "Undo" ) ) Undo();
-		if ( !Building ) { Rest(); return; }
+		if ( !Building && !EditsParts ) { Rest(); return; }
 		if ( BuildView.Free && Input.Pressed( "Attack2" ) )
 		{
 			if ( StepBack() ) return;
-			if ( EditTool ) SwitchMode();
+			if ( EditTool && !overhead ) SwitchMode();
 			else PutAway();
 			return;
 		}
 		var item = BuildItem.Find( HeldItem );
-		if ( EditTool ) EditUpdate();
+		if ( EditsParts ) EditUpdate();
 		else if ( item?.Tool is GroundTool tool ) GroundUpdate( tool );
 		else if ( item?.Kind != null ) PlaceUpdate();
 		ShowZones();
@@ -247,6 +255,7 @@ public sealed partial class Builder : Component
 	{
 		Hint = "";
 		if ( dragging || painting || boxing ) { dragging = painting = boxing = false; grabbed = 0; flat = null; Count = 0; }
+		EndLift();
 		plan = null;
 		planKey = default;
 		brushAt = null;
