@@ -8,8 +8,8 @@ public sealed partial class Session
 
 	void Join()
 	{
-		AtTitle = false;
-		Busy = Online = true;
+		phase = Phase.Joining;
+		Online = true;
 		Status = "Joining your friends…";
 		connectionTimeout = JoinTimeoutSeconds;
 		Joined = new( this );

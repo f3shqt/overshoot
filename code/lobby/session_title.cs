@@ -7,14 +7,14 @@ public sealed partial class Session
 	public IReadOnlyList<SavedWorld> Saves => library.Saves;
 	public SavedWorld Latest => library.Latest;
 
-	bool CanChooseWorld => AtTitle && !Busy && Host;
+	bool CanChooseWorld => AtTitle && Host;
 
 	void ShowTitle( string message = "" )
 	{
 		using var scope = Scene.Push();
 		ClearWorld();
-		AtTitle = true;
-		Online = MenuOpen = Busy = LeaveBlockedByFailedSave = waitingForLobby = Opening = false;
+		phase = Phase.Title;
+		Online = MenuOpen = LeaveBlockedByFailedSave = Opening = false;
 		WorldName = Notice = "";
 		worldSave = WorldSave.None;
 		if ( Host ) library.Refresh();

@@ -9,9 +9,9 @@ public sealed partial class Session
 	public bool Opening { get; private set; }
 	public bool LeaveBlockedByFailedSave { get; private set; }
 	public bool LastSaveFailed => worldSave.LastWriteFailed;
-	public bool CanInvite => Online && Host && !Busy && Networking.IsActive && PlayerCount < Capacity;
+	public bool CanInvite => Online && Host && InWorld && Networking.IsActive && Guests.HasRoom;
 
-	bool CanSave => Host && !AtTitle && !Busy && worldSave.HasFolder;
+	bool CanSave => Host && InWorld && worldSave.HasFolder;
 
 	public void OpenMenu()
 	{
@@ -34,14 +34,14 @@ public sealed partial class Session
 
 	public void Leave()
 	{
-		if ( AtTitle || Busy ) return;
+		if ( !InWorld ) return;
 		if ( Host && !worldSave.IsUpToDate( Course ) && !TrySave() ) LeaveBlockedByFailedSave = true;
 		else LeaveAsIs();
 	}
 
 	public void LeaveWithoutSaving()
 	{
-		if ( AtTitle || Busy || !LeaveBlockedByFailedSave ) return;
+		if ( !InWorld || !LeaveBlockedByFailedSave ) return;
 		LeaveAsIs();
 	}
 
@@ -79,7 +79,7 @@ public sealed partial class Session
 
 	public void OpenToFriends()
 	{
-		if ( Online || Opening || !Host || AtTitle || Busy ) return;
+		if ( Online || Opening || !Host || !InWorld ) return;
 		if ( Networking.IsConnecting || !FriendsLobby.TryOpen() )
 		{
 			Status = "Could not start the lobby. Check your s&box connection.";

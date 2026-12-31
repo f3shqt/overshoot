@@ -8,10 +8,10 @@ public sealed partial class Session : Component, Component.INetworkListener
 
 	public bool Host => !Networking.IsClient;
 	public bool Online { get; private set; }
-	public bool AtTitle { get; private set; } = true;
-	public bool Busy { get; private set; }
+	public bool AtTitle => phase == Phase.Title;
+	public bool Busy => !AtTitle && !InWorld;
 	public bool MenuOpen { get; private set; }
-	public bool Playing => !AtTitle && !Busy && !MenuOpen;
+	public bool Playing => InWorld && !MenuOpen;
 	public bool Control => Playing && !Tools.Any( tool => tool.CapturesControl );
 	public Course Course { get; private set; }
 	public Rider Local { get; private set; }
@@ -30,20 +30,15 @@ public sealed partial class Session : Component, Component.INetworkListener
 	public IEnumerable<string> Friends =>
 		Scene.GetAll<Rider>().Where( rider => rider != Local ).OrderBy( rider => rider.Slot ).Select( rider => rider.DisplayName );
 
+	enum Phase { Title, Building, OpeningLobby, Joining, Spawning, Playing }
+
+	internal bool InWorld => phase == Phase.Playing;
+
 	readonly Game.Overlay platformOverlay = new();
+	Phase phase = Phase.Title;
 	HintBoard hints;
 	TimeSince sinceNotice;
 	bool wasOverhead;
-
-	int PlayerCount
-	{
-		get
-		{
-			if ( AtTitle ) return 0;
-			if ( !Online ) return 1;
-			return Host ? Guests.Count + 1 : Scene.GetAll<Rider>().Count();
-		}
-	}
 
 	protected override void OnEnabled() => Current = this;
 
@@ -62,15 +57,15 @@ public sealed partial class Session : Component, Component.INetworkListener
 		if ( Busy )
 		{
 			AdvanceLoading();
-			if ( Busy || AtTitle ) return;
+			if ( !InWorld ) return;
 		}
-		if ( !AtTitle && Online && FriendsLobby.IsClosed )
+		if ( InWorld && Online && FriendsLobby.IsClosed )
 		{
 			SaveAndLeaveClosedLobby();
 			return;
 		}
 		if ( Opening ) AdvanceOpeningToFriends();
-		if ( !AtTitle )
+		if ( InWorld )
 		{
 			Guests.SendWorlds();
 			Joined?.FollowHost();
@@ -89,7 +84,7 @@ public sealed partial class Session : Component, Component.INetworkListener
 	{
 		bool overhead = View.Overhead && !MenuOpen && !Busy;
 		bool justWentOverhead = overhead && !wasOverhead;
-		bool menuShown = !Busy && (AtTitle || MenuOpen);
+		bool menuShown = AtTitle || MenuOpen;
 		// While overhead the editor owns the mouse, so it is handed over once and then left alone.
 		if ( !overhead ) Mouse.Visibility = menuShown ? MouseVisibility.Visible : MouseVisibility.Auto;
 		else if ( justWentOverhead ) Mouse.Visibility = MouseVisibility.Visible;

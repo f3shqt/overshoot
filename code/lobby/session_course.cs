@@ -14,7 +14,7 @@ public sealed partial class Session
 
 	public void Submit( Change change )
 	{
-		if ( AtTitle || Busy || Course == null || change == null || change.IsEmpty ) return;
+		if ( !InWorld || Course == null || change == null || change.IsEmpty ) return;
 		if ( Host ) CommitOwnChange( change );
 		else if ( Link.IsValid() ) RequestChange( change );
 	}

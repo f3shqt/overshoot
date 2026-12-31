@@ -9,7 +9,6 @@ public sealed partial class Session
 
 	Func<Course> createPendingCourse;
 	int framesUntilBuild;
-	bool waitingForLobby;
 	TimeUntil connectionTimeout;
 	GameObject scenery, authority;
 
@@ -61,7 +60,7 @@ public sealed partial class Session
 			return;
 		}
 		Online = online || Networking.IsActive;
-		Busy = true;
+		phase = Phase.Building;
 		WorldName = save.Name;
 		worldSave = save;
 		Status = "Building the world…";
@@ -72,7 +71,7 @@ public sealed partial class Session
 
 	void AdvanceLoading()
 	{
-		if ( createPendingCourse != null )
+		if ( phase == Phase.Building )
 		{
 			framesUntilBuild--;
 			if ( framesUntilBuild <= 0 ) BuildPendingWorld();
@@ -83,10 +82,10 @@ public sealed partial class Session
 			DisconnectAndShowTitle( "Connection timed out. Check s&box and try again." );
 			return;
 		}
-		if ( Networking.IsClient ) AdvanceJoining();
-		else if ( waitingForLobby ) AdvanceWaitingForLobby();
+		if ( phase == Phase.OpeningLobby ) AdvanceOpeningLobby();
 		else if ( Online && FriendsLobby.IsClosed ) ShowTitle( "The lobby closed." );
-		if ( !AtTitle && Local.IsValid() && Local.StockController.Body.IsValid() ) EnterPlay();
+		else if ( phase == Phase.Joining ) AdvanceJoining();
+		if ( Busy && Local.IsValid() && Local.StockController.Body.IsValid() ) EnterPlay();
 	}
 
 	void BuildPendingWorld()
@@ -97,7 +96,6 @@ public sealed partial class Session
 		{
 			using var scope = Scene.Push();
 			ClearWorld();
-			AtTitle = false;
 			CreatePlayableWorld( createCourse() );
 			worldSave.StartTracking( Course );
 			if ( Online ) StartLobby();
@@ -113,15 +111,13 @@ public sealed partial class Session
 	void StartLobby()
 	{
 		Status = "Starting a friends lobby…";
-		waitingForLobby = true;
+		phase = Phase.OpeningLobby;
 		if ( !FriendsLobby.TryOpen() ) ShowTitle( "Could not start the lobby. Check your s&box connection." );
 	}
 
-	void AdvanceWaitingForLobby()
+	void AdvanceOpeningLobby()
 	{
-		if ( !Networking.IsActive || !Networking.IsHost ) return;
-		waitingForLobby = false;
-		StartHosting();
+		if ( Networking.IsActive && Networking.IsHost ) StartHosting();
 	}
 
 	internal void CreatePlayableWorld( Course course )
@@ -142,6 +138,7 @@ public sealed partial class Session
 
 	void StartHosting()
 	{
+		phase = Phase.Spawning;
 		using var scope = Scene.Push();
 		authority = new GameObject( true, "Authority" ) { NetworkMode = NetworkMode.Never };
 		Link = authority.AddComponent<Link>();
@@ -165,7 +162,7 @@ public sealed partial class Session
 
 	void EnterPlay()
 	{
-		Busy = false;
+		phase = Phase.Playing;
 		Status = "";
 		ShowLoadingNoticeForItsFullTime();
 		if ( !Host ) return;
@@ -178,9 +175,7 @@ public sealed partial class Session
 	void ClearWorld()
 	{
 		foreach ( var tool in Tools ) tool.Close();
-		if ( Host && !AtTitle )
-			for ( int slot = 0; slot < Capacity; slot++ )
-				StopMusicFrom( slot );
+		for ( int slot = 0; slot < Capacity; slot++ ) StopMusicFrom( slot );
 		Guests.Clear();
 		Joined = null;
 		// Disconnect ends the transport, but the scene and its networked roots stay.

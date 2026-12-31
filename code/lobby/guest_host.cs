@@ -8,10 +8,9 @@ internal sealed class GuestHost( Session session )
 	readonly List<Guest> guests = new();
 	int transferCount;
 
-	public int Count => guests.Count;
+	public bool HasRoom => guests.Count < MaxGuests;
 
-	bool HasRoom => guests.Count < MaxGuests;
-	bool IsOpen => session.Host && session.Online && !session.Busy && !session.AtTitle;
+	bool IsOpen => session.Host && session.Online && session.InWorld;
 
 	public string RefusalOrNull()
 	{
