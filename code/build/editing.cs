@@ -40,7 +40,7 @@ public static class Editing
 		if ( piece.Info.IsStructure ) return new( piece.Kind, facing );
 		if ( piece.Info.IsProp )
 		{
-			float yaw = DegreesOf( forward.y, forward.x ) - Placing.PropYawOffset( piece.Kind );
+			float yaw = DegreesOf( forward.y, forward.x ) - piece.Info.PlacementYaw;
 			return new( piece.Kind, FineTurns: FineTurnsIn( yaw ) );
 		}
 		var up = piece.Rotation.Up;

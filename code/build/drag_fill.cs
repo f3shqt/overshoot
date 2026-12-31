@@ -11,7 +11,7 @@ public static class DragFill
 	public static DragCount Count( Piece first, Vector3 drag )
 	{
 		var info = first.Info;
-		if ( info.IsProp || info.Kind == PieceKind.BankedTurn ) return default;
+		if ( !info.CanDragLine ) return default;
 		var local = first.Rotation.Inverse * drag;
 		int x = StructureSnapping.IsBank( info ) ? 0 : WholeParts( local.x, info.Size.x );
 		int y = WholeParts( local.y, info.Size.y );
