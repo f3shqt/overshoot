@@ -2,17 +2,8 @@ namespace Overshoot;
 
 public sealed partial class Builder
 {
-	const float RecheckSeconds = .25f;
-	const int FineTurnsPerCircle = 24, FastFineTurns = 3;
 	const float MinDragApproach = .01f;
 
-	readonly record struct PlanKey( Vector3 Point, Vector3 Normal, int PieceId, Hand Hand, int Revision, bool Copying = false, DragCount DragCount = default );
-
-	sealed record Plan( Piece[] Pieces, Change Change, string Problem );
-
-	Plan plan;
-	PlanKey planKey;
-	TimeUntil recheckDue;
 	bool dragging;
 	Spot dragStart;
 	Vector3 dragStartPoint;
@@ -20,23 +11,23 @@ public sealed partial class Builder
 
 	void PlaceUpdate()
 	{
-		var info = PieceInfo.Of( hand.Kind );
+		var info = PieceInfo.Of( planner.Hand.Kind );
 		if ( dragging )
 		{
-			if ( BuildView.AcceptsClicks ) StretchDrag();
+			if ( bench.Eye.AcceptsClicks ) StretchDrag();
 		}
 		else
 		{
-			if ( Input.Pressed( "Duplicate" ) && HoveredPieceId() is int hovered )
+			if ( Input.Pressed( "Duplicate" ) && bench.Eye.HoveredPieceId() is int hovered )
 			{
 				Take( EditToolKey );
 				PickUp( new[] { hovered }, copy: true );
 				return;
 			}
-			if ( Input.Pressed( "Delete" ) ) RemoveAimed();
-			if ( Input.Pressed( "Rotate" ) ) RotateHand( info.IsStructure );
+			if ( Input.Pressed( "Delete" ) ) bench.RemoveAimed();
+			if ( Input.Pressed( "Rotate" ) ) planner.RotateHand( info.IsStructure );
 			PreviewAimedSpot( info.IsStructure );
-			if ( Clicked && plan != null )
+			if ( bench.Eye.Clicked && planner.Plan != null )
 			{
 				dragging = true;
 				dragCount = default;
@@ -44,26 +35,25 @@ public sealed partial class Builder
 		}
 		if ( dragging && !Input.Down( "Attack1" ) ) FinishDrag();
 
-		Hint = dragging && Count > 1 ? $"{Count} parts"
-			: plan?.Problem ?? lessons.Tips( (BuildLessons.Rotate, "R  Rotate"), (BuildLessons.Line, info.CanDragLine ? "Drag for a line" : "") );
+		bench.Hint = dragging && Count > 1 ? $"{Count} parts"
+			: planner.Plan?.Problem ?? bench.Lessons.Tips( (BuildLessons.Rotate, "R  Rotate"), (BuildLessons.Line, info.CanDragLine ? "Drag for a line" : "") );
 	}
 
 	void PreviewAimedSpot( bool onBuildingGrid )
 	{
-		var aim = AimForPlacing( Placing.AimFilter( hand.Kind ), onBuildingGrid );
-		if ( onBuildingGrid ) previews.ShowGrid( course, aim );
-		else previews.HideGrid();
+		var aim = bench.Eye.CastForPlacing( Placing.AimFilter( planner.Hand.Kind ), onBuildingGrid );
+		if ( onBuildingGrid ) bench.Previews.ShowGrid( course, aim );
+		else bench.Previews.HideGrid();
 		if ( !aim.Hit )
 		{
-			ForgetPlan();
-			previews.HideGhosts();
+			planner.ForgetAndHide();
 			return;
 		}
-		var key = KeyFor( aim );
-		if ( key == planKey && !recheckDue ) return;
-		var spot = Placing.At( course, aim, hand );
-		bool alreadyPlanned = plan?.Pieces.Length == 1 && plan.Pieces[0] == spot.Piece && planKey.Revision == key.Revision && !recheckDue;
-		planKey = key;
+		var key = planner.KeyFor( aim );
+		if ( key == planner.Key && !planner.RecheckDue ) return;
+		var spot = Placing.At( course, aim, planner.Hand );
+		bool alreadyPlanned = planner.AlreadyShows( key, new[] { spot.Piece } );
+		planner.Key = key;
 		dragStart = spot;
 		dragStartPoint = aim.Point;
 		if ( !alreadyPlanned ) PlanSpots( new() { spot } );
@@ -71,68 +61,45 @@ public sealed partial class Builder
 
 	void StretchDrag()
 	{
-		var eye = Eye;
+		var eye = bench.Eye.Ray;
 		var first = dragStart.Piece;
 		var up = first.Info.IsPad ? first.Rotation.Up : Vector3.Up;
 		float approach = Vector3.Dot( eye.Forward, up ), gap = Vector3.Dot( dragStartPoint - eye.Position, up );
 		bool aimedAtPlane = MathF.Abs( approach ) > MinDragApproach && gap / approach > 0;
 		if ( aimedAtPlane )
-			dragCount = DragFill.Count( first, eye.Position + eye.Forward * MathF.Min( gap / approach, BuildView.Reach ) - dragStartPoint );
-		var key = planKey with { DragCount = dragCount, Revision = course.Revision };
-		if ( key == planKey ) return;
-		planKey = key;
+			dragCount = DragFill.Count( first, eye.Position + eye.Forward * MathF.Min( gap / approach, bench.Eye.Reach ) - dragStartPoint );
+		var key = planner.Key with { DragCount = dragCount, Revision = course.Revision };
+		if ( key == planner.Key ) return;
+		planner.Key = key;
 		PlanDrag();
-		Count = plan.Pieces.Length;
+		bench.Count = planner.Plan.Pieces.Length;
 	}
 
 	void FinishDrag()
 	{
-		bool releasedOverPanel = !BuildView.AcceptsClicks;
+		bool releasedOverPanel = !bench.Eye.AcceptsClicks;
 		if ( releasedOverPanel )
 		{
 			LetGo();
 			return;
 		}
 		dragging = false;
-		Count = 0;
+		bench.Count = 0;
 		// Someone may have stepped into the line since it was last looked at.
 		PlanDrag();
-		if ( plan.Change != null )
+		if ( planner.Plan.Change != null )
 		{
-			if ( TrySubmit( plan.Change ) && plan.Pieces.Length > 1 ) lessons.Practise( BuildLessons.Line );
+			if ( bench.TrySubmit( planner.Plan.Change ) && planner.Plan.Pieces.Length > 1 ) bench.Lessons.Practise( BuildLessons.Line );
 		}
-		else if ( plan.Problem != null ) session.Notify( plan.Problem );
-		planKey = default;
+		else if ( planner.Plan.Problem != null ) session.Notify( planner.Plan.Problem );
+		planner.PlanAgain();
 	}
 
 	void PlanDrag() => PlanSpots( DragFill.Spots( course, dragStart, dragCount ) );
 
 	void PlanSpots( List<Spot> spots )
 	{
-		recheckDue = RecheckSeconds;
-		var outcome = DragFill.Settle( course, spots, RiderBodies );
-		plan = new( spots.Select( spot => spot.Piece ).ToArray(), outcome.Change, outcome.Problem );
-		previews.ShowGhosts( plan.Pieces, i => outcome.CanStand[i] ? GhostLook.Valid : GhostLook.Invalid );
-	}
-
-	void ForgetPlan()
-	{
-		plan = null;
-		planKey = default;
-	}
-
-	PlanKey KeyFor( Aim aim, bool copying = false )
-	{
-		var wholeUnits = new Vector3( MathF.Round( aim.Point.x ), MathF.Round( aim.Point.y ), MathF.Round( aim.Point.z ) );
-		return new( wholeUnits, aim.Normal, aim.PieceId, hand, course.Revision, copying );
-	}
-
-	void RotateHand( bool onBuildingGrid )
-	{
-		lessons.Practise( BuildLessons.Rotate );
-		bool running = Input.Down( "Run" );
-		hand = onBuildingGrid
-			? hand with { QuarterTurns = Placing.WrapQuarter( hand.QuarterTurns + (running ? -1 : 1) ) }
-			: hand with { FineTurns = (hand.FineTurns + (running ? FastFineTurns : 1)) % FineTurnsPerCircle };
+		var outcome = DragFill.Settle( course, spots, bench.RiderBodies );
+		planner.Show( new( spots.Select( spot => spot.Piece ).ToArray(), outcome.Change, outcome.Problem ), i => outcome.CanStand[i] ? GhostLook.Valid : GhostLook.Invalid );
 	}
 }

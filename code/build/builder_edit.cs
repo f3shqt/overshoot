@@ -23,16 +23,16 @@ public sealed partial class Builder
 			return;
 		}
 
-		var hovered = HoveredPieceId();
-		bool aimedAtRock = hovered == null && AimedRock() != null;
+		var hovered = bench.Eye.HoveredPieceId();
+		bool aimedAtRock = hovered == null && bench.Eye.AimedRock() != null;
 		var highlighted = new HashSet<int>( selected );
 		if ( hovered is int hoveredId ) highlighted.UnionWith( course.WithMounted( new[] { hoveredId } ).Select( piece => piece.Id ) );
 
 		if ( boxing )
 		{
-			if ( BuildView.AcceptsClicks || !Input.Down( "Attack1" ) ) UpdateBox( highlighted );
+			if ( bench.Eye.AcceptsClicks || !Input.Down( "Attack1" ) ) UpdateBox( highlighted );
 		}
-		else if ( Clicked )
+		else if ( bench.Eye.Clicked )
 		{
 			if ( Input.Down( "Run" ) ) StartBox( hovered );
 			else if ( hovered is int clicked )
@@ -50,10 +50,10 @@ public sealed partial class Builder
 		else if ( Input.Pressed( "Delete" ) ) RemoveSelectedOrAimed();
 
 		CourseView.Current?.Highlight( highlighted );
-		Count = selected.Count;
-		if ( boxing && boxIsStretched ) Hint = $"{highlighted.Count} parts";
-		else if ( aimedAtRock ) Hint = lessons.Tips( (BuildLessons.ClearRock, "X  Clear rock") );
-		else Hint = SelectionHint( hovered != null );
+		bench.Count = selected.Count;
+		if ( boxing && boxIsStretched ) bench.Hint = $"{highlighted.Count} parts";
+		else if ( aimedAtRock ) bench.Hint = bench.Lessons.Tips( (BuildLessons.ClearRock, "X  Clear rock") );
+		else bench.Hint = SelectionHint( hovered != null );
 	}
 
 	void ForgetPartsOthersChanged()
@@ -66,8 +66,8 @@ public sealed partial class Builder
 
 	string SelectionHint( bool hoversPiece )
 	{
-		if ( selected.Count == 0 && !hoversPiece ) return lessons.Tips( (BuildLessons.Select, "Shift + drag  Select several") );
-		var tips = lessons.Tips( (BuildLessons.Move, "Click  Move"), (BuildLessons.Copy, "C  Copy"), (BuildLessons.Remove, "X  Remove") );
+		if ( selected.Count == 0 && !hoversPiece ) return bench.Lessons.Tips( (BuildLessons.Select, "Shift + drag  Select several") );
+		var tips = bench.Lessons.Tips( (BuildLessons.Move, "Click  Move"), (BuildLessons.Copy, "C  Copy"), (BuildLessons.Remove, "X  Remove") );
 		return selected.Count > 1 ? HintMemory.Join( $"{selected.Count} parts", tips ) : tips;
 	}
 
@@ -75,10 +75,10 @@ public sealed partial class Builder
 	{
 		if ( selected.Count == 0 )
 		{
-			RemoveAimed();
+			bench.RemoveAimed();
 			return;
 		}
-		Remove( selected );
+		bench.Remove( selected );
 		selected.Clear();
 	}
 
@@ -95,14 +95,14 @@ public sealed partial class Builder
 		carried = parts;
 		carriedIds = parts.Select( part => part.Id ).ToArray();
 		copying = copy;
-		lessons.Practise( copy ? BuildLessons.Copy : BuildLessons.Move );
-		ForgetPlan();
-		hand = Editing.FindRoot( parts ) is Piece root ? Editing.HandHolding( root ) : new( PieceKind.Block );
+		bench.Lessons.Practise( copy ? BuildLessons.Copy : BuildLessons.Move );
+		planner.Forget();
+		planner.Hand = Editing.FindRoot( parts ) is Piece root ? Editing.HandHolding( root ) : new( PieceKind.Block );
 	}
 
 	void StartBox( int? hovered )
 	{
-		var aim = AimForPlacing( piece => piece.Info.IsStructure, useWorkPlane: false );
+		var aim = bench.Eye.CastForPlacing( piece => piece.Info.IsStructure, useWorkPlane: false );
 		boxing = true;
 		boxIsStretched = false;
 		boxStartPieceId = hovered;
@@ -120,23 +120,23 @@ public sealed partial class Builder
 			{
 				inside = Editing.IdsInRectangle( course, start, end );
 				highlighted.UnionWith( inside );
-				previews.ShowSelectionBox( start, end, (start - Eye.Position).Length );
+				bench.Previews.ShowSelectionBox( start, end, (start - bench.Eye.Ray.Position).Length );
 			}
 		}
 		if ( Input.Down( "Attack1" ) ) return;
 		boxing = false;
-		previews.HideOutline();
-		lessons.Practise( BuildLessons.Select );
+		bench.Previews.HideOutline();
+		bench.Lessons.Practise( BuildLessons.Select );
 		if ( boxIsStretched ) SelectAll( inside );
 		else if ( boxStartPieceId is int clicked ) ToggleSelected( clicked );
 	}
 
 	Vector3 BoxEnd( Vector3 start )
 	{
-		var eye = Eye;
+		var eye = bench.Eye.Ray;
 		if ( MathF.Abs( eye.Forward.z ) <= MinBoxLook ) return start;
 		float distance = (start.z - eye.Position.z) / eye.Forward.z;
-		return distance > 0 ? eye.Position + eye.Forward * MathF.Min( distance, BuildView.Reach ) : start;
+		return distance > 0 ? eye.Position + eye.Forward * MathF.Min( distance, bench.Eye.Reach ) : start;
 	}
 
 	void SelectAll( List<int> ids )
@@ -159,63 +159,60 @@ public sealed partial class Builder
 	{
 		var root = Editing.FindRoot( carried );
 		bool turnsOnGrid = root?.Info.IsStructure != false;
-		if ( Input.Pressed( "Rotate" ) ) RotateHand( turnsOnGrid );
+		if ( Input.Pressed( "Rotate" ) ) planner.RotateHand( turnsOnGrid );
 		if ( Input.Pressed( "Duplicate" ) )
 		{
 			copying = true;
-			planKey = default;
+			planner.PlanAgain();
 		}
 		if ( Input.Pressed( "Delete" ) )
 		{
-			if ( !copying ) Remove( carriedIds );
+			if ( !copying ) bench.Remove( carriedIds );
 			LetGo();
 			return;
 		}
 		CourseView.Current?.Highlight( copying ? null : carriedIds );
-		Count = carried.Length;
+		bench.Count = carried.Length;
 		PreviewCarried( root );
-		if ( Clicked && plan != null ) PutDownCarried();
-		else Hint = plan?.Problem ?? lessons.Tips( (BuildLessons.Rotate, "R  Rotate") );
+		if ( bench.Eye.Clicked && planner.Plan != null ) PutDownCarried();
+		else bench.Hint = planner.Plan?.Problem ?? bench.Lessons.Tips( (BuildLessons.Rotate, "R  Rotate") );
 	}
 
 	void PreviewCarried( Piece? root )
 	{
 		var ignoredIds = copying ? null : carriedIds.ToHashSet();
 		bool hasStructure = carried.Any( piece => piece.Info.IsStructure );
-		var aim = AimForPlacing( Placing.AimFilter( root?.Kind ?? PieceKind.Block, ignoredIds ), root?.Info.IsStructure ?? hasStructure );
-		if ( hasStructure ) previews.ShowGrid( course, aim );
+		var aim = bench.Eye.CastForPlacing( Placing.AimFilter( root?.Kind ?? PieceKind.Block, ignoredIds ), root?.Info.IsStructure ?? hasStructure );
+		if ( hasStructure ) bench.Previews.ShowGrid( course, aim );
 		if ( !aim.Hit )
 		{
-			ForgetPlan();
-			previews.HideGhosts();
+			planner.ForgetAndHide();
 			return;
 		}
-		var key = KeyFor( aim, copying );
-		bool recheck = recheckDue && carried.Length <= MaxRecheckedParts;
-		if ( key == planKey && !recheck ) return;
-		var placement = Editing.Place( course, carried, aim, hand, ignoredIds );
-		bool alreadyPlanned = plan != null && !recheckDue && planKey.Revision == key.Revision && planKey.Copying == key.Copying && plan.Pieces.SequenceEqual( placement.Pieces );
+		var key = planner.KeyFor( aim, copying );
+		bool recheck = planner.RecheckDue && carried.Length <= MaxRecheckedParts;
+		if ( key == planner.Key && !recheck ) return;
+		var placement = Editing.Place( course, carried, aim, planner.Hand, ignoredIds );
+		bool alreadyPlanned = planner.AlreadyShows( key, placement.Pieces );
 		if ( !alreadyPlanned ) PlanCarried( placement );
-		planKey = key;
+		planner.Key = key;
 	}
 
 	void PlanCarried( CarriedPlacement placement )
 	{
-		recheckDue = RecheckSeconds;
 		var change = copying ? Editing.Copy( placement.Pieces ) : Editing.Move( carried, placement.Pieces );
-		var problem = placement.Problem ?? course.FindProblem( change, RiderBodies );
-		plan = new( placement.Pieces, problem == null ? change : null, problem );
-		previews.ShowGhosts( plan.Pieces, _ => problem == null ? GhostLook.Selected : GhostLook.Invalid );
+		var problem = placement.Problem ?? course.FindProblem( change, bench.RiderBodies );
+		planner.Show( new( placement.Pieces, problem == null ? change : null, problem ), _ => problem == null ? GhostLook.Selected : GhostLook.Invalid );
 	}
 
 	void PutDownCarried()
 	{
-		bool unmoved = !copying && plan.Pieces.SequenceEqual( carried );
-		if ( plan.Change == null ) session.Notify( plan.Problem );
+		bool unmoved = !copying && planner.Plan.Pieces.SequenceEqual( carried );
+		if ( planner.Plan.Change == null ) session.Notify( planner.Plan.Problem );
 		else if ( unmoved ) LetGo();
-		else if ( TrySubmit( plan.Change ) )
+		else if ( bench.TrySubmit( planner.Plan.Change ) )
 		{
-			planKey = default;
+			planner.PlanAgain();
 			bool staysInHand = copying;
 			if ( !staysInHand ) LetGo();
 		}

@@ -4,14 +4,13 @@ public sealed partial class Builder : Component, ITool
 {
 	const string EditToolKey = "edit";
 	const float ClampVolume = .35f;
-	const float MinLevelLook = .2f;
 
 	public static Builder Current { get; private set; }
 
 	public bool Building => HeldItem.Length > 0;
 	public bool PaletteOpen { get; private set; }
 	public bool CapturesControl => PaletteOpen;
-	public string Hint { get; private set; } = "";
+	public string Hint => bench.Hint;
 	public int LastSlot { get; private set; }
 	public bool HoldsLastSlot => Building && HeldItem == hotbar[LastSlot];
 	public string HeldItem { get; private set; } = "";
@@ -20,72 +19,59 @@ public sealed partial class Builder : Component, ITool
 	public bool EditTool => HeldItem == EditToolKey;
 	public IReadOnlyList<string> Hotbar => hotbar.Keys;
 	public int HotbarHash => hotbar.Keys.Aggregate( 0, HashCode.Combine );
-	public int Count { get; private set; }
+	public int Count => bench.Count;
 	public bool IsDraggingLine => Count > 1;
 
-	public IReadOnlyList<Piece> PreviewPieces => plan?.Pieces ?? Array.Empty<Piece>();
+	public IReadOnlyList<Piece> PreviewPieces => bench.Planner.Plan?.Pieces ?? Array.Empty<Piece>();
 	public IReadOnlyCollection<int> Held => carriedIds ?? (IReadOnlyCollection<int>)selected;
 	public Vector3? BrushCentre => Tool != null ? brushCentre : null;
 	public float? BrushRadius => BrushCentre != null ? brushRadius : null;
 	/// <summary>Overhead only. Structures go on this height unless the mouse is on a part. Null for the ground.</summary>
-	public float? WorkHeight { get; set; }
+	public float? WorkHeight
+	{
+		get => bench.Eye.WorkHeight;
+		set => bench.Eye.WorkHeight = value;
+	}
 
 	readonly HotbarSlots hotbar = new();
-	readonly BuildLessons lessons = new();
+	readonly Workbench bench = new();
 	readonly UndoHistory history = new();
-	readonly BuildPreviews previews = new();
-	Session session;
-	Course course;
 	Change pendingUndo;
-	Hand hand;
 	bool wasOverhead;
 
-	CameraComponent View => session.IsValid() && session.Camera.IsValid() ? session.Camera : Scene.Camera;
-	Ray Eye => BuildView.Aim( View );
-	BBox[] RiderBodies => session.Bodies().ToArray();
-	IBuildView BuildView => session.View;
-	bool Clicked => BuildView.AcceptsClicks && Input.Pressed( "Attack1" );
+	Session session => bench.Session;
+	Course course => bench.Course;
+	PlacementPlanner planner => bench.Planner;
 	bool InGesture => dragging || boxing || painting;
-
-	Vector3 LevelLook
-	{
-		get
-		{
-			if ( !View.IsValid() ) return Vector3.Forward;
-			var rotation = View.WorldRotation;
-			bool looksStraightDown = rotation.Forward.WithZ( 0 ).Length <= MinLevelLook;
-			return looksStraightDown ? rotation.Up : rotation.Forward;
-		}
-	}
 
 	protected override void OnEnabled() => Current = this;
 
 	protected override void OnStart()
 	{
 		hotbar.Load();
-		lessons.Load();
+		bench.Lessons.Load();
 	}
 
 	protected override void OnDestroy()
 	{
 		if ( session.IsValid() ) session.Committed -= OnCommitted;
-		previews.Destroy();
+		bench.Previews.Destroy();
 		if ( Current == this ) Current = null;
 	}
 
 	protected override void OnUpdate()
 	{
 		FollowCurrentSession();
-		if ( !session.IsValid() || course == null || !session.Playing || !session.Local.IsValid() || !View.IsValid() )
+		if ( !session.IsValid() || course == null || !session.Playing || !session.Local.IsValid() || !bench.Eye.Camera.IsValid() )
 		{
 			PaletteOpen = false;
 			Rest();
 			return;
 		}
-		if ( wasOverhead != BuildView.Overhead )
+		if ( wasOverhead != session.View.Overhead )
 		{
 			// A line begun from one view makes no sense in the other. The part itself stays in hand.
-			wasOverhead = BuildView.Overhead;
+			wasOverhead = session.View.Overhead;
 			Rest();
 		}
 		TogglePalette();
@@ -102,7 +88,7 @@ public sealed partial class Builder : Component, ITool
 			Rest();
 			return;
 		}
-		if ( BuildView.AcceptsClicks && Input.Pressed( "Attack2" ) ) BackOutOneStep();
+		if ( bench.Eye.AcceptsClicks && Input.Pressed( "Attack2" ) ) BackOutOneStep();
 		else UseHeldItem();
 	}
 
@@ -112,11 +98,11 @@ public sealed partial class Builder : Component, ITool
 		if ( current != session )
 		{
 			if ( session.IsValid() ) session.Committed -= OnCommitted;
-			session = current;
+			bench.Session = current;
 			if ( session.IsValid() ) session.Committed += OnCommitted;
 		}
 		if ( session?.Course == course ) return;
-		course = session?.Course;
+		bench.Course = session?.Course;
 		PutAway();
 		history.Clear();
 		pendingUndo = null;
@@ -124,7 +110,7 @@ public sealed partial class Builder : Component, ITool
 
 	void TogglePalette()
 	{
-		bool replacedByOverheadBar = BuildView.Overhead;
+		bool replacedByOverheadBar = session.View.Overhead;
 		if ( replacedByOverheadBar ) PaletteOpen = false;
 		else if ( (PaletteOpen || session.Control) && Input.Pressed( "Palette" ) ) PaletteOpen = !PaletteOpen;
 	}
@@ -153,14 +139,14 @@ public sealed partial class Builder : Component, ITool
 		HeldItem = key;
 		int slot = hotbar.SlotOf( key );
 		if ( slot >= 0 && hotbar[LastSlot] != key ) LastSlot = slot;
-		if ( item?.Kind is PieceKind kind ) hand = new( kind, Placing.NearestQuarter( LevelLook ) );
+		if ( item?.Kind is PieceKind kind ) bench.Planner.Hand = new( kind, Placing.NearestQuarter( bench.Eye.LevelLook ) );
 	}
 
 	public void PutAway()
 	{
 		LetGo();
 		HeldItem = "";
-		Hint = "";
+		bench.Hint = "";
 	}
 
 	void ITool.ClosePanel() => ClosePalette();
@@ -200,7 +186,7 @@ public sealed partial class Builder : Component, ITool
 
 	void Rest()
 	{
-		Hint = "";
+		bench.Hint = "";
 		if ( InGesture ) StopGesture();
 		ClearPreview();
 	}
@@ -209,15 +195,13 @@ public sealed partial class Builder : Component, ITool
 	{
 		dragging = boxing = painting = false;
 		flattenHeight = null;
-		Count = 0;
+		bench.Count = 0;
 	}
 
 	void ClearPreview()
 	{
-		ForgetPlan();
 		brushCentre = null;
-		previews.HideAll();
-		CourseView.Current?.Highlight( null );
+		bench.ClearPreview();
 	}
 
 	void ChooseItem()
@@ -236,7 +220,7 @@ public sealed partial class Builder : Component, ITool
 			return;
 		}
 		int step = Input.Pressed( "SlotNext" ) ? 1 : Input.Pressed( "SlotPrev" ) ? -1 : 0;
-		float wheel = BuildView.Overhead ? 0 : Input.MouseWheel.y;
+		float wheel = session.View.Overhead ? 0 : Input.MouseWheel.y;
 		if ( wheel != 0 && Tool != null ) ResizeBrush( wheel > 0 ? WheelRadiusStep : -WheelRadiusStep );
 		else if ( wheel != 0 && !dragging && carried == null ) step = wheel > 0 ? -1 : 1;
 		if ( step != 0 ) StepThroughSlots( step );
@@ -288,24 +272,12 @@ public sealed partial class Builder : Component, ITool
 		}
 		var undo = history.TakeLast().Inverse();
 		if ( undo.IsEmpty ) return;
-		if ( course.FindProblem( undo, RiderBodies ) is string problem )
+		if ( course.FindProblem( undo, bench.RiderBodies ) is string problem )
 		{
 			session.Notify( $"Can't undo that. {problem}" );
 			return;
 		}
 		pendingUndo = undo;
 		session.Submit( undo );
-	}
-
-	bool TrySubmit( Change change )
-	{
-		if ( change == null || change.IsEmpty ) return false;
-		if ( course.FindProblem( change, RiderBodies ) is string problem )
-		{
-			session.Notify( problem );
-			return false;
-		}
-		session.Submit( change );
-		return true;
 	}
 }
