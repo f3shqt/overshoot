@@ -1,0 +1,39 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Compile and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Reuse the compiler built from the s&box source
+        id: compiler
+        uses: actions/cache@v6
+        with:
+          path: .ci/compiler
+          key: compiler-${{ runner.os }}-${{ hashFiles('tools/ci/engine.*', 'tools/ci/bindings.cs', 'tools/ci/build_compiler.sh', 'tools/ci/compiler/*') }}
+
+      - name: Build the compiler
+        if: steps.compiler.outputs.cache-hit != 'true'
+        run: tools/ci/build_compiler.sh
+
+      - name: Compile the game and run its tests
+        run: tools/ci/test.sh

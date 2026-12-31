@@ -1,0 +1,15 @@
+diff --git a/engine/Sandbox.Engine/Sandbox.Engine.csproj b/engine/Sandbox.Engine/Sandbox.Engine.csproj
+index 3a04449..36e3f74 100644
+--- a/engine/Sandbox.Engine/Sandbox.Engine.csproj
++++ b/engine/Sandbox.Engine/Sandbox.Engine.csproj
+@@ -71,9 +71,7 @@
+ 	<ItemGroup>
+ 		<PackageReference Include="SkiaSharp" Version="4.157.2" />
+ 		<PackageReference Include="SkiaSharp.HarfBuzz" Version="4.157.2" />
+-		<Reference Include="System.Speech">
+-			<HintPath>../ThirdParty/System.Speech.dll</HintPath>
+-		</Reference>
++		<PackageReference Include="System.Speech" Version="9.0.0" />
+ 	</ItemGroup>
+ 
+ 	<Target Name="_ResolveCopyLocalNuGetPkgXmls" AfterTargets="ResolveReferences">

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<BuildFolder>$(MSBuildThisFileDirectory)../../../.ci/</BuildFolder>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="../../../UnitTests/**/*.cs" />
+		<Reference Include="$(BuildFolder)overshoot.dll" />
+		<Reference Include="$(BuildFolder)compiler/Sandbox.*.dll" />
+	</ItemGroup>
+
+	<!-- The same versions as in the project that s&box generates. -->
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+		<PackageReference Include="MSTest.TestAdapter" Version="3.6.4" />
+		<PackageReference Include="MSTest.TestFramework" Version="3.6.4" />
+	</ItemGroup>
+
+</Project>
