@@ -36,6 +36,7 @@ public sealed partial class Builder : Component, ITool
 	readonly HotbarSlots hotbar = new();
 	readonly Workbench bench = new();
 	readonly GroundBrush brush;
+	readonly PlaceTool placing;
 	readonly UndoHistory history = new();
 	Change pendingUndo;
 	bool wasOverhead;
@@ -43,9 +44,13 @@ public sealed partial class Builder : Component, ITool
 	Session session => bench.Session;
 	Course course => bench.Course;
 	PlacementPlanner planner => bench.Planner;
-	bool InGesture => dragging || boxing || brush.InGesture;
+	bool InGesture => boxing || placing.InGesture || brush.InGesture;
 
-	public Builder() => brush = new( bench );
+	public Builder()
+	{
+		brush = new( bench );
+		placing = new( bench );
+	}
 
 	protected override void OnEnabled() => Current = this;
 
@@ -122,7 +127,18 @@ public sealed partial class Builder : Component, ITool
 	{
 		if ( EditTool ) EditUpdate();
 		else if ( Tool is GroundTool tool ) PaintGround( tool );
-		else if ( InHand != null ) PlaceUpdate();
+		else if ( InHand != null ) PlaceOrCopy();
+	}
+
+	void PlaceOrCopy()
+	{
+		bool copies = !placing.InGesture && Input.Pressed( "Duplicate" );
+		if ( copies && bench.Eye.HoveredPieceId() is int hovered )
+		{
+			Take( EditToolKey );
+			PickUp( new[] { hovered }, copy: true );
+		}
+		else placing.Update();
 	}
 
 	void PaintGround( GroundTool tool )
@@ -187,6 +203,7 @@ public sealed partial class Builder : Component, ITool
 	void LetGo()
 	{
 		brush.LetGo();
+		placing.LetGo();
 		StopGesture();
 		carried = null;
 		carriedIds = null;
@@ -198,13 +215,14 @@ public sealed partial class Builder : Component, ITool
 	{
 		bench.Hint = "";
 		brush.Rest();
+		placing.Rest();
 		if ( InGesture ) StopGesture();
 		ClearPreview();
 	}
 
 	void StopGesture()
 	{
-		dragging = boxing = false;
+		boxing = false;
 		bench.Count = 0;
 	}
 
@@ -231,7 +249,7 @@ public sealed partial class Builder : Component, ITool
 		int step = Input.Pressed( "SlotNext" ) ? 1 : Input.Pressed( "SlotPrev" ) ? -1 : 0;
 		float wheel = session.View.Overhead ? 0 : Input.MouseWheel.y;
 		if ( wheel != 0 && Tool != null ) brush.ResizeByWheel( wheel );
-		else if ( wheel != 0 && !dragging && carried == null ) step = wheel > 0 ? -1 : 1;
+		else if ( wheel != 0 && !placing.InGesture && carried == null ) step = wheel > 0 ? -1 : 1;
 		if ( step != 0 ) StepThroughSlots( step );
 	}
 

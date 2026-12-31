@@ -25,7 +25,7 @@ internal abstract class BuildTool( Workbench bench )
 		ClearPreview();
 	}
 
-	void StopGesture()
+	protected void StopGesture()
 	{
 		EndGesture();
 		bench.Count = 0;
