@@ -7,8 +7,6 @@ public sealed partial class Session
 	const int FramesBeforeBuild = 2;
 	const int HostSlot = 0;
 
-	sealed record ReadableSave( WorldFile File, CourseState State, bool RecoveredFromDamage );
-
 	Func<Course> createPendingCourse;
 	int framesUntilBuild;
 	bool waitingForLobby;
@@ -18,15 +16,7 @@ public sealed partial class Session
 	public void StartNew( string presetKey, bool online )
 	{
 		if ( !CanChooseWorld || Worlds.Find( presetKey ) is not { } preset ) return;
-		var save = new WorldSave( archive, Archive.NewId(), UnusedWorldName( preset.Name ), DateTime.UtcNow.Ticks, onDisk: false );
-		BeginLoading( online, save, () => CreateNewCourse( preset ) );
-	}
-
-	string UnusedWorldName( string presetName )
-	{
-		var name = presetName;
-		for ( int number = 2; saves.Any( save => save.Name == name ); number++ ) name = $"{presetName} {number}";
-		return name;
+		BeginLoading( online, library.StartNew( preset.Name ), () => CreateNewCourse( preset ) );
 	}
 
 	public void Load( SavedWorld saved, bool online )
@@ -37,28 +27,16 @@ public sealed partial class Session
 			Status = "That world is not in this version.";
 			return;
 		}
-		if ( ReadOrNull( saved ) is not { } readable )
+		if ( library.OpenOrNull( saved ) is not { } opened )
 		{
-			RefreshSaves();
+			library.Refresh();
 			Status = "Could not read that world. Its files have been kept.";
 			return;
 		}
-		var save = new WorldSave( archive, saved.Id, readable.File.Name, readable.File.CreatedTicks, onDisk: true );
-		BeginLoading( online, save, () => RestoreSavedCourse( readable, preset ) );
+		BeginLoading( online, opened.Save, () => RestoreSavedCourse( opened, preset ) );
 	}
 
-	ReadableSave ReadOrNull( SavedWorld saved )
-	{
-		try
-		{
-			var (file, recoveredFromDamage) = archive.Open( saved.Id );
-			var state = CourseState.DecodeOrNull( file?.EncodedCourse );
-			return state == null ? null : new( file, state, recoveredFromDamage );
-		}
-		catch ( Exception ) { return null; }
-	}
-
-	Course RestoreSavedCourse( ReadableSave save, WorldPreset preset )
+	Course RestoreSavedCourse( OpenedSave save, WorldPreset preset )
 	{
 		var (course, droppedCount) = CourseRestorer.Restore( save.State, preset );
 		if ( droppedCount == 1 ) Notify( "One part no longer fits and was left out" );
@@ -213,9 +191,10 @@ public sealed partial class Session
 	{
 		Busy = false;
 		Status = "";
-		nextAutosave = AutosaveSeconds;
 		ShowLoadingNoticeForItsFullTime();
-		if ( Online && Host ) WelcomeConnectedGuests();
+		if ( !Host ) return;
+		worldSave.PostponeAutosave();
+		if ( Online ) WelcomeConnectedGuests();
 	}
 
 	void ShowLoadingNoticeForItsFullTime() => sinceNotice = 0;

@@ -5,7 +5,6 @@ public sealed partial class Session : Component, Component.INetworkListener
 	public static Session Current { get; private set; }
 	public const int Capacity = 4;
 	internal const float PlayFieldOfView = 80;
-	const float AutosaveSeconds = 90;
 
 	public bool Host => !Networking.IsClient;
 	public bool Online { get; private set; }
@@ -33,7 +32,6 @@ public sealed partial class Session : Component, Component.INetworkListener
 
 	readonly Game.Overlay platformOverlay = new();
 	HintBoard hints;
-	TimeUntil nextAutosave;
 	TimeSince sinceNotice;
 	bool wasOverhead;
 

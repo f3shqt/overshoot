@@ -8,7 +8,7 @@ public sealed partial class Session
 
 	public bool Opening { get; private set; }
 	public bool LeaveBlockedByFailedSave { get; private set; }
-	public bool LastSaveFailed { get; private set; }
+	public bool LastSaveFailed => worldSave.LastWriteFailed;
 	public bool CanInvite => Online && Host && !Busy && Networking.IsActive && PlayerCount < Capacity;
 
 	bool CanSave => Host && !AtTitle && !Busy && worldSave.HasFolder;
@@ -56,28 +56,10 @@ public sealed partial class Session
 
 	void AutosaveWhenDue()
 	{
-		if ( !Host || !nextAutosave ) return;
-		if ( worldSave.HasNewChanges( Course ) && !TrySave() ) Notify( "Could not save. Trying again soon" );
-		nextAutosave = AutosaveSeconds;
+		if ( CanSave && !worldSave.TryAutosave( Course ) ) Notify( "Could not save. Trying again soon" );
 	}
 
-	bool TrySave()
-	{
-		if ( !CanSave || Course == null ) return false;
-		nextAutosave = AutosaveSeconds;
-		try
-		{
-			worldSave.Write( Course );
-			LastSaveFailed = false;
-			return true;
-		}
-		catch ( Exception e )
-		{
-			Log.Warning( $"Save failed: {e.Message}" );
-			LastSaveFailed = true;
-			return false;
-		}
-	}
+	bool TrySave() => CanSave && Course != null && worldSave.TryWrite( Course );
 
 	public void OpenFriends()
 	{

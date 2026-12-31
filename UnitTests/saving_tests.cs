@@ -1,24 +1,6 @@
 [TestClass]
 public class SavingTests
 {
-	sealed class MemoryStorage : ISaveStorage
-	{
-		readonly Dictionary<string, byte[]> files = new();
-
-		public byte[] ReadOrNull( string path, int maxBytes ) => files.GetValueOrDefault( path );
-		public void Write( string path, byte[] data ) => files[path] = data;
-		public IEnumerable<string> Folders( string path ) => files.Keys.Select( file => file[..file.LastIndexOf( '/' )] ).Distinct().ToArray();
-		public void Delete( string folder )
-		{
-			foreach ( var file in files.Keys.Where( file => file.StartsWith( folder ) ).ToArray() ) files.Remove( file );
-		}
-
-		public void Damage( Func<string, bool> filter )
-		{
-			foreach ( var file in files.Keys.Where( filter ).ToArray() ) files[file] = new byte[] { 1, 2, 3 };
-		}
-	}
-
 	static Piece IncompressiblePiece( int id, Random random ) => new( id, PieceKind.Block,
 		new Vector3( random.NextSingle() * 8000, random.NextSingle() * 8000, random.NextSingle() * 6000 ),
 		new Rotation( random.NextSingle(), random.NextSingle(), random.NextSingle(), random.NextSingle() ).Normal );
