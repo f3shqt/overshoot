@@ -1,57 +1,48 @@
 namespace Overshoot;
 
-/// <summary>Local component beside Builder. Owns the overhead camera: a free look down on the course while the rider
-/// stands where they were. Building itself stays with <see cref="Builder"/>, which reads its aim from <see cref="BuildView"/>.</summary>
 public sealed class OverheadEditor : Component, ICameraModifier
 {
-	const float GlideTime = .35f, Quick = 14, Slow = 5, Reach = 60000;
-	const string Learned = "overshoot/overhead.json", Between = "   ·   ";
-	const string First = "WASD  Move   ·   Wheel  Zoom   ·   Middle mouse  Turn";
+	const int AfterRiderCamera = 300;
+	const float GlideSeconds = .35f, SteeringRate = 14, VisitingRate = 5, FocusHeightRate = 3;
+	const float EntryAimReach = 3000, EntryFocusDistance = 500, MaxVisitDistance = 1800;
+	const float LandingPatienceSeconds = 1;
+	const float MaxWheelNotches = 4, DesignScreenHeight = 1080;
+	const float GroundSampleShare = .08f;
+	const float MinSinkSpeed = 20, SinkRate = 4, NoticeableLift = .01f;
+	const float CeilingClearance = 25;
+	const float NearPlaneShare = .02f, MinNearPlane = 5, MaxNearPlane = 60;
+	const float FigureVisibleBlend = .3f;
 
 	public static OverheadEditor Current { get; private set; }
-	/// <summary>One line for the HUD while overhead. Empty when there is nothing worth saying.</summary>
-	public string Hint { get; private set; } = "";
-	/// <summary>The next click puts the rider down.</summary>
+	public string Hint => hints?.Line ?? "";
 	public bool Dropping { get; private set; }
-	/// <summary>Set by the bar: the mouse is on the interface.</summary>
-	internal static bool OverPanel { get; set; }
+	internal static bool MouseOverInterface { get; set; }
 
-	/// <summary>After the rider's own view and everything else.</summary>
-	int ICameraModifier.CameraOrder => 300;
+	int ICameraModifier.CameraOrder => AfterRiderCamera;
 
 	bool active;
-	/// <summary>0 is the rider's eyes, 1 is overhead.</summary>
-	float blend;
-	/// <summary>Where the camera is, and where it is going.</summary>
-	OverheadLens now, goal;
-	float rate = Quick, lift, lastDistance = 1500, lastPitch = 48;
+	float overheadShare;
+	OverheadLens lens, goalLens;
+	float easingRate = SteeringRate;
+	float previousDistance = 1500, previousPitch = 48;
+	float lift;
 	Vector3 eye;
 	Rotation look;
 	Course course;
-	RealTimeUntil landing;
-	bool waiting;
-	string keep = "";
-
-	CameraComponent lens;
-	Fog fog;
-	float fovWas;
-	CameraComponent.Axis axisWas;
-	Vector2 fogWas, fogSet;
+	CameraLoan cameraLoan;
+	bool waitingToLand;
+	RealTimeUntil landingPatienceEnds;
+	string itemBeforeDropping = "";
 
 	GameObject props, figure;
-	WorkGrid plane;
-	HintMemory lessons;
-	string shown = "";
-	RealTimeUntil nextLesson;
+	WorkGrid workGrid;
+	OverheadHints hints;
 
 	protected override void OnEnabled() => Current = this;
 
 	protected override void OnStart()
 	{
-		Dictionary<string, int> saved = null;
-		try { saved = FileSystem.Data.ReadJsonOrDefault<Dictionary<string, int>>( Learned, null ); }
-		catch ( Exception ) { /* The hints simply come back. */ }
-		lessons = new( saved );
+		hints = OverheadHints.Load();
 		FriendTags.Create( GameObject );
 	}
 
@@ -63,112 +54,87 @@ public sealed class OverheadEditor : Component, ICameraModifier
 		if ( Current == this ) Current = null;
 	}
 
-	// ---- in and out
-
-	public void Enter()
+	void EnterOnceLanded()
 	{
 		var session = Session.Current;
 		if ( active || !session.IsValid() || !session.Control || !session.Local.IsValid() || !session.Camera.IsValid() ) return;
-		waiting = false;
-		var rider = session.Local;
-		if ( !rider.StockController.IsOnGround )
-		{
-			// Most jumps are over in a moment. Anyone still falling after that is told why nothing happened.
-			waiting = true;
-			landing = 1;
-			return;
-		}
+		waitingToLand = !session.Local.StockController.IsOnGround;
+		if ( waitingToLand ) landingPatienceEnds = LandingPatienceSeconds;
+		else Enter( session );
+	}
 
+	void Enter( Session session )
+	{
 		course = session.Course;
-		if ( blend <= 0 ) Borrow( session.Camera );
-		var from = session.Camera.WorldTransform;
-		var aim = Aiming.Cast( course, from.Position, from.Rotation.Forward, 3000, p => p.Info.Structure );
-		var flat = Rotation.FromYaw( rider.StockController.EyeAngles.yaw ).Forward;
-		var focus = aim.Hit ? aim.Point : rider.WorldPosition + flat * 500;
-		goal = new OverheadLens( focus, rider.StockController.EyeAngles.yaw, lastPitch, lastDistance ).Within( course.Ground.Extent );
-		now = goal;
-		rate = Quick;
+		if ( overheadShare <= 0 ) cameraLoan = new( session.Camera );
+		float yaw = session.Local.StockController.EyeAngles.yaw;
+		goalLens = new OverheadLens( EntryFocus( session, yaw ), yaw, previousPitch, previousDistance ).Within( course.Ground.Extent );
+		lens = goalLens;
+		easingRate = SteeringRate;
 		lift = 0;
 		active = true;
-		OverPanel = Dropping = false;
+		MouseOverInterface = Dropping = false;
 		BuildView.Overhead = true;
-		BuildView.Free = false;
+		BuildView.AcceptsClicks = false;
 		Mouse.Visibility = MouseVisibility.Visible;
-		Pose();
-		Point();
+		UpdateView();
+		UpdateCursor();
 	}
 
-	/// <summary>Escape comes here too. It first takes back a drop that was not placed yet.</summary>
+	Vector3 EntryFocus( Session session, float yaw )
+	{
+		var view = session.Camera.WorldTransform;
+		var aim = Aiming.Cast( course, view.Position, view.Rotation.Forward, EntryAimReach, IsStructure );
+		return aim.Hit ? aim.Point : session.Local.WorldPosition + Rotation.FromYaw( yaw ).Forward * EntryFocusDistance;
+	}
+
 	public void Exit()
 	{
-		if ( Dropping ) { StopDropping(); return; }
-		Leave();
+		if ( Dropping ) StopDropping();
+		else Leave();
 	}
 
-	/// <summary>Back to the rider, whatever was going on.</summary>
 	public void Leave()
 	{
 		if ( Dropping ) StopDropping();
 		if ( !active ) return;
 		active = false;
-		lastDistance = goal.Distance;
-		lastPitch = goal.Pitch;
-		if ( Builder.Current.IsValid() ) Builder.Current.WorkHeight = null;
+		previousDistance = goalLens.Distance;
+		previousPitch = goalLens.Pitch;
+		if ( Builder.Current.IsValid() ) Builder.Current.WorkHeight = WorkLevel.OnTheGround;
 		BuildView.Overhead = false;
-		// Clicks count again once the camera is home.
-		BuildView.Free = false;
+		// Clicks count again only once the camera has glided home.
+		BuildView.AcceptsClicks = false;
 		Mouse.Visibility = MouseVisibility.Auto;
-		Hint = shown = "";
-		plane?.Hide();
+		hints.Clear();
+		workGrid?.Hide();
 	}
 
-	/// <summary>Everything back at once, for a world that is gone.</summary>
 	void Release()
 	{
 		if ( active ) Leave();
-		waiting = false;
-		if ( blend > 0 || lens.IsValid() ) Settle();
+		waitingToLand = false;
+		if ( overheadShare > 0 || HasCameraLoan ) FinishGlideHome();
 	}
 
-	void Settle()
+	bool HasCameraLoan => cameraLoan?.HasCamera == true;
+
+	void FinishGlideHome()
 	{
-		blend = 0;
-		BuildView.Free = true;
-		GiveBack();
+		overheadShare = 0;
+		BuildView.AcceptsClicks = true;
+		cameraLoan?.GiveBackFog();
+		if ( Session.Current?.Course == course ) cameraLoan?.GiveBackView();
+		cameraLoan = null;
 		if ( figure.IsValid() ) figure.Enabled = false;
 	}
 
-	void Borrow( CameraComponent camera )
-	{
-		lens = camera;
-		fovWas = camera.FieldOfView;
-		axisWas = camera.FovAxis;
-		fog = camera.GetComponent<Fog>();
-		if ( fog.IsValid() ) fogSet = fogWas = fog.DistanceRange;
-	}
-
-	/// <summary>Only undo what is still ours. A new world may have set up its own air in the meantime.</summary>
-	void GiveBack()
-	{
-		if ( fog.IsValid() && fog.DistanceRange == fogSet ) fog.DistanceRange = fogWas;
-		if ( lens.IsValid() && Session.Current?.Course == course )
-		{
-			lens.FieldOfView = fovWas;
-			lens.FovAxis = axisWas;
-		}
-		fog = null;
-		lens = null;
-	}
-
-	// ---- dropping in
-
-	/// <summary>The bar's button. The mouse is on the bar at that moment, so the next click in the world picks the spot.</summary>
 	public void StartDropping()
 	{
 		if ( !active || Dropping ) return;
 		var builder = Builder.Current;
-		// Put the part away meanwhile, so that Escape means this and nothing else.
-		keep = builder.IsValid() ? builder.HeldItem : "";
+		// With empty hands, Escape can only mean taking back the drop.
+		itemBeforeDropping = builder.IsValid() ? builder.HeldItem : "";
 		builder?.PutAway();
 		Dropping = true;
 	}
@@ -176,209 +142,217 @@ public sealed class OverheadEditor : Component, ICameraModifier
 	void StopDropping()
 	{
 		Dropping = false;
-		if ( keep.Length > 0 ) Builder.Current?.Take( keep );
-		keep = "";
+		if ( itemBeforeDropping.Length > 0 ) Builder.Current?.Take( itemBeforeDropping );
+		itemBeforeDropping = "";
 	}
 
-	/// <summary>Put the rider at the mouse and go back to them.</summary>
-	void Drop()
+	void DropRiderAtMouse()
 	{
 		var session = Session.Current;
-		if ( Spot() is not Vector3 feet ) { session.Notify( "No room to stand there" ); return; }
-		session.Local.Movement?.Place( feet, now.Yaw );
+		if ( FindLanding() is not Vector3 feet )
+		{
+			session.Notify( "No room to stand there" );
+			return;
+		}
+		session.Local.Movement?.Place( feet, lens.Yaw );
 		Leave();
 	}
 
-	Vector3? Spot()
+	Vector3? FindLanding()
 	{
-		var aim = Under();
+		var aim = AimAtMouse();
 		return aim.Hit ? Landing.Find( course, aim.Point, IsFreeInScene ) : null;
 	}
 
 	bool IsFreeInScene( Vector3 feet ) =>
 		StandingRoom.IsFreeOfRidersAndScenery( Scene, feet, Session.Current.FriendBodies() );
 
-	Aim Under() => Aiming.Cast( course, BuildView.Cursor.Position, BuildView.Cursor.Forward, Reach, p => p.Info.Structure );
+	static bool IsStructure( Piece piece ) => piece.Info.IsStructure;
 
-	/// <summary>Glide to a friend: what they look at from above, or where they stand.</summary>
+	Aim AimAtMouse() => Aiming.Cast( course, BuildView.CursorRay.Position, BuildView.CursorRay.Forward, BuildView.Reach, IsStructure );
+
+	Aim AimAtLevel( float level ) => Aiming.OnPlane( course, BuildView.CursorRay.Position, BuildView.CursorRay.Forward, BuildView.Reach, level );
+
 	public void Visit( RiderPresence friend )
 	{
 		if ( !active || !friend.IsValid() ) return;
-		var at = friend.State.Overhead && friend.State.Look is Vector3 point ? point : friend.WorldPosition;
-		goal = (goal with { Focus = at, Distance = MathF.Min( goal.Distance, 1800 ) }).Within( course.Ground.Extent );
-		rate = Slow;
+		var focus = friend.State.Overhead && friend.State.LookPoint is Vector3 lookPoint ? lookPoint : friend.WorldPosition;
+		goalLens = (goalLens with { Focus = focus, Distance = MathF.Min( goalLens.Distance, MaxVisitDistance ) }).Within( course.Ground.Extent );
+		easingRate = VisitingRate;
 	}
-
-	// ---- every frame
 
 	protected override void OnUpdate()
 	{
 		var session = Session.Current;
-		bool here = session.IsValid() && !session.AtTitle && !session.Busy && session.Local.IsValid() && session.Local.StockController.IsValid() && session.Camera.IsValid() && session.Course != null;
-		if ( !here || session.Course != course && (active || blend > 0) )
+		bool courseReplaced = session.IsValid() && session.Course != course && (active || overheadShare > 0);
+		if ( !IsReady( session ) || courseReplaced )
 		{
 			Release();
 			return;
 		}
-		blend = Math.Clamp( blend + (active ? 1 : -1) * Time.Delta / GlideTime, 0, 1 );
-		if ( !active )
-		{
-			if ( blend <= 0 && lens.IsValid() ) Settle();
-			if ( session.Control && Input.Pressed( "Overhead" ) ) Enter();
-			else if ( waiting ) Wait( session );
-			Figure( session.Local, null );
-			return;
-		}
-
-		bool control = session.Control;
-		if ( control && Input.Pressed( "Overhead" ) ) { Leave(); return; }
-		bool orbiting = control && Input.Down( "Orbit" );
-		if ( control ) Steer( orbiting );
-		Follow();
-		now = now.Toward( goal, rate, RealTime.Delta );
-		Pose();
-		Point();
-		BuildView.Free = control && blend >= 1 && !orbiting && !OverPanel && !Dropping;
-
-		Vector3? spot = null;
-		if ( control && blend >= 1 && !orbiting && !OverPanel )
-		{
-			if ( Dropping )
-			{
-				spot = Spot();
-				if ( Input.Pressed( "Attack2" ) ) StopDropping();
-				else if ( Input.Pressed( "Attack1" ) ) { Drop(); if ( !active ) return; }
-			}
-			// Space, not T. T restarts the run on foot, so here it would sound like going back to the start.
-			else if ( Input.Pressed( "Jump" ) )
-			{
-				Drop();
-				// The same key must not make them hop on arrival.
-				if ( !active ) { Input.Clear( "Jump" ); return; }
-			}
-			if ( !Dropping && Input.Down( "Duck" ) && Input.MouseWheel.y != 0 ) Raise( Input.MouseWheel.y > 0 ? 1 : -1 );
-		}
-		Figure( session.Local, spot );
-		Plane();
-		Say( control );
+		overheadShare = Math.Clamp( overheadShare + (active ? 1 : -1) * Time.Delta / GlideSeconds, 0, 1 );
+		if ( active ) UpdateOverhead( session );
+		else UpdateOnFoot( session );
 	}
 
-	void Wait( Session session )
+	static bool IsReady( Session session ) =>
+		session.IsValid() && !session.AtTitle && !session.Busy && session.Local.IsValid()
+		&& session.Local.StockController.IsValid() && session.Camera.IsValid() && session.Course != null;
+
+	void UpdateOnFoot( Session session )
 	{
-		if ( session.Local.StockController.IsOnGround ) { Enter(); return; }
-		if ( !landing ) return;
-		waiting = false;
+		if ( overheadShare <= 0 && HasCameraLoan ) FinishGlideHome();
+		if ( session.Control && Input.Pressed( "Overhead" ) ) EnterOnceLanded();
+		else if ( waitingToLand ) WaitToLand( session );
+		UpdateFigure( session.Local, null );
+	}
+
+	void WaitToLand( Session session )
+	{
+		if ( session.Local.StockController.IsOnGround )
+		{
+			EnterOnceLanded();
+			return;
+		}
+		if ( !landingPatienceEnds ) return;
+		waitingToLand = false;
 		session.Notify( "Land first" );
+	}
+
+	void UpdateOverhead( Session session )
+	{
+		bool control = session.Control;
+		if ( control && Input.Pressed( "Overhead" ) )
+		{
+			Leave();
+			return;
+		}
+		bool orbiting = control && Input.Down( "Orbit" );
+		if ( control ) Steer( orbiting );
+		FollowGroundHeight();
+		lens = lens.Toward( goalLens, easingRate, RealTime.Delta );
+		UpdateView();
+		UpdateCursor();
+
+		bool mouseInWorld = control && overheadShare >= 1 && !orbiting && !MouseOverInterface;
+		BuildView.AcceptsClicks = mouseInWorld && !Dropping;
+		var landing = mouseInWorld && Dropping ? FindLanding() : null;
+		if ( mouseInWorld ) HandleWorldInput();
+		if ( !active ) return;
+		UpdateFigure( session.Local, landing );
+		UpdateWorkGrid();
+		UpdateHint( control );
+	}
+
+	void HandleWorldInput()
+	{
+		if ( Dropping )
+		{
+			if ( Input.Pressed( "Attack2" ) ) StopDropping();
+			else if ( Input.Pressed( "Attack1" ) ) DropRiderAtMouse();
+		}
+		else if ( Input.Pressed( "Jump" ) )
+		{
+			DropRiderAtMouse();
+			// The same key must not make the rider hop on arrival.
+			if ( !active ) Input.Clear( "Jump" );
+		}
+		bool raising = Input.Down( "Duck" ) && Input.MouseWheel.y != 0;
+		if ( active && !Dropping && raising ) MoveWorkLevel( Input.MouseWheel.y > 0 ? 1 : -1 );
 	}
 
 	void Steer( bool orbiting )
 	{
-		var before = goal;
-		var move = Input.AnalogMove;
-		if ( !move.IsNearlyZero() ) goal = goal.Pan( move, RealTime.Delta );
-		if ( orbiting ) goal = goal.Orbit( Mouse.Delta * (1080 / MathF.Max( 1, Screen.Height )) );
-		// E and the right arrow look further right, as turning your head would.
-		if ( Input.Pressed( "CameraMode" ) || Input.Keyboard.Pressed( "LEFTARROW" ) ) goal = goal.Turn( 1 );
-		if ( Input.Pressed( "Use" ) || Input.Keyboard.Pressed( "RIGHTARROW" ) ) goal = goal.Turn( -1 );
+		var previousGoal = goalLens;
+		if ( !Input.AnalogMove.IsNearlyZero() ) goalLens = goalLens.Pan( Input.AnalogMove, RealTime.Delta );
+		if ( orbiting ) goalLens = goalLens.Orbit( Mouse.Delta * (DesignScreenHeight / MathF.Max( 1, Screen.Height )) );
+		if ( Input.Pressed( "CameraMode" ) || Input.Keyboard.Pressed( "LEFTARROW" ) ) goalLens = goalLens.TurnLeft( 1 );
+		if ( Input.Pressed( "Use" ) || Input.Keyboard.Pressed( "RIGHTARROW" ) ) goalLens = goalLens.TurnLeft( -1 );
 		float wheel = Input.MouseWheel.y;
-		if ( wheel != 0 && !OverPanel && !Input.Down( "Duck" ) )
+		if ( wheel != 0 && !MouseOverInterface && !Input.Down( "Duck" ) )
 		{
-			var aim = Under();
-			goal = goal.Zoom( aim.Hit ? aim.Point : goal.Focus, Math.Clamp( wheel, -4, 4 ) );
+			var aim = AimAtMouse();
+			goalLens = goalLens.ZoomAbout( aim.Hit ? aim.Point : goalLens.Focus, Math.Clamp( wheel, -MaxWheelNotches, MaxWheelNotches ) );
 		}
-		if ( goal == before ) return;
-		goal = goal.Within( course.Ground.Extent );
-		rate = Quick;
+		if ( goalLens == previousGoal ) return;
+		goalLens = goalLens.Within( course.Ground.Extent );
+		easingRate = SteeringRate;
 	}
 
-	/// <summary>The height looked at drifts with the ground, or with the level being built on.</summary>
-	void Follow()
+	void FollowGroundHeight()
+	{
+		var focus = goalLens.Focus;
+		float targetHeight = Builder.Current?.WorkHeight ?? AverageGroundHeight( focus ) ?? focus.z;
+		float share = Easing.ShareCovered( FocusHeightRate, RealTime.Delta );
+		goalLens = goalLens with { Focus = focus.WithZ( Easing.Mix( focus.z, targetHeight, share ) ) };
+	}
+
+	float? AverageGroundHeight( Vector3 focus )
 	{
 		var ground = course.Ground;
-		var at = goal.Focus;
-		float want = at.z;
-		if ( Builder.Current?.WorkHeight is float level ) want = level;
-		else if ( ground.Solid( at ) )
+		if ( !ground.IsSolid( focus ) ) return null;
+		float sum = 0;
+		int count = 0;
+		foreach ( var point in OverheadLens.CentreAndSides( focus, goalLens.Distance * GroundSampleShare ) )
 		{
-			// Averaged over the middle of the picture, so that small bumps do not rock it.
-			float wide = goal.Distance * .08f, sum = 0;
-			int n = 0;
-			for ( int i = 0; i < 5; i++ )
-			{
-				var p = at + (i == 0 ? Vector3.Zero : Rotation.FromYaw( i * 90 ).Forward * wide);
-				if ( !ground.Solid( p ) ) continue;
-				sum += ground.HeightAt( p );
-				n++;
-			}
-			want = sum / n;
+			if ( !ground.IsSolid( point ) ) continue;
+			sum += ground.HeightAt( point );
+			count++;
 		}
-		goal = goal with { Focus = at.WithZ( at.z + (want - at.z) * (1 - MathF.Exp( -3 * RealTime.Delta )) ) };
+		return sum / count;
 	}
 
-	/// <summary>Out of the ground and out of parts at once, and back down gently.</summary>
-	void Pose()
+	void UpdateView()
 	{
-		eye = now.Eye;
-		float need = OverheadLens.Clear( course, eye ).z - eye.z;
-		lift = need >= lift ? need : MathF.Max( need, lift - MathF.Max( 20, lift ) * 4 * RealTime.Delta );
-		look = now.Rotation;
-		if ( lift < .01f ) return;
+		eye = lens.Eye;
+		look = lens.Rotation;
+		float neededLift = OverheadLens.LiftOutOfCourse( course, eye ).z - eye.z;
+		float sunkLift = lift - MathF.Max( MinSinkSpeed, lift ) * SinkRate * RealTime.Delta;
+		lift = neededLift >= lift ? neededLift : MathF.Max( neededLift, sunkLift );
+		if ( lift < NoticeableLift ) return;
 		eye.z += lift;
-		// Seen from higher up the focus still stays in the middle.
-		var toward = now.Focus - eye;
-		if ( toward.WithZ( 0 ).Length > 1 ) look = Rotation.LookAt( toward );
+		var towardFocus = lens.Focus - eye;
+		bool straightDown = towardFocus.WithZ( 0 ).Length <= 1;
+		if ( !straightDown ) look = Rotation.LookAt( towardFocus );
 	}
 
-	void Point() => BuildView.Cursor = OverheadLens.Through( eye, look, Mouse.Position, Screen.Size );
+	void UpdateCursor() => BuildView.CursorRay = OverheadLens.RayThroughPixel( eye, look, Mouse.Position, Screen.Size );
 
-	void Raise( int steps )
+	void MoveWorkLevel( int layers )
 	{
 		var builder = Builder.Current;
 		if ( !builder.IsValid() ) return;
-		var aim = builder.WorkHeight is float level ? Aiming.OnPlane( course, BuildView.Cursor.Position, BuildView.Cursor.Forward, Reach, level ) : Under();
-		var at = aim.Hit ? aim.Point : goal.Focus;
-		float ground = course.Ground.Solid( at ) ? course.Ground.HeightAt( at ) : course.Preset.KillZ + 100;
-		// Over a gap between islands, start at the height being looked at.
-		if ( builder.WorkHeight == null && !course.Ground.Solid( at ) ) builder.WorkHeight = MathF.Round( goal.Focus.z / WorkLevel.Step ) * WorkLevel.Step;
-		builder.WorkHeight = WorkLevel.Move( builder.WorkHeight, ground, steps, course.Preset.Ceiling - 25 );
+		var aim = builder.WorkHeight is float level ? AimAtLevel( level ) : AimAtMouse();
+		var point = aim.Hit ? aim.Point : goalLens.Focus;
+		bool overGround = course.Ground.IsSolid( point );
+		float groundHeight = overGround ? course.Ground.HeightAt( point ) : course.Preset.KillZ + WorldPreset.KillZClearance;
+		float? start = builder.WorkHeight;
+		if ( !overGround ) start ??= WorkLevel.NearestLayer( goalLens.Focus.z );
+		builder.WorkHeight = WorkLevel.Move( start, groundHeight, layers, course.Preset.Ceiling - CeilingClearance );
 	}
 
 	void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
-		if ( blend <= 0 || camera != lens || Session.Current?.Course != course ) return;
-		float t = Easing.SmoothStep( blend );
-		view.Position = Vector3.Lerp( view.Position, eye, t );
-		view.Rotation = Rotation.Slerp( view.Rotation, look, t );
-		// The rider's view may be measured across the screen. Ours is always measured upwards.
-		float from = camera.FovAxis == CameraComponent.Axis.Vertical ? view.FieldOfView : Screen.CreateVerticalFieldOfView( view.FieldOfView );
-		view.FieldOfView = from + (OverheadLens.Fov - from) * t;
-		// Nothing is ever this close from above, and a later near plane keeps thin lines steady.
-		view.ZNear = MathF.Max( view.ZNear, Math.Clamp( now.Distance * .02f, 5, 60 ) * t );
+		if ( overheadShare <= 0 || cameraLoan?.IsOf( camera ) != true || Session.Current?.Course != course ) return;
+		float share = Easing.SmoothStep( overheadShare );
+		view.Position = Vector3.Lerp( view.Position, eye, share );
+		view.Rotation = Rotation.Slerp( view.Rotation, look, share );
+		float riderFieldOfView = camera.FovAxis == CameraComponent.Axis.Vertical ? view.FieldOfView : Screen.CreateVerticalFieldOfView( view.FieldOfView );
+		view.FieldOfView = Easing.Mix( riderFieldOfView, OverheadLens.VerticalFieldOfView, share );
+		// A far near plane keeps thin lines steady.
+		view.ZNear = MathF.Max( view.ZNear, Math.Clamp( lens.Distance * NearPlaneShare, MinNearPlane, MaxNearPlane ) * share );
 		camera.FovAxis = CameraComponent.Axis.Vertical;
 		camera.FieldOfView = view.FieldOfView;
 		camera.WorldPosition = view.Position;
 		camera.WorldRotation = view.Rotation;
-		// The haze begins where the course does, so it looks the same from up here as from the ground.
-		if ( fog.IsValid() ) fog.DistanceRange = fogSet = fogWas + new Vector2( 1, 1 ) * (now.Distance * t);
+		cameraLoan.PushFogAway( lens.Distance * share );
 	}
 
-	// ---- what only this player sees
+	GameObject Props => props.IsValid() ? props : props = Kit.Child( GameObject, "Overhead", Vector3.Zero, Rotation.Identity );
 
-	GameObject Props
+	void UpdateFigure( Rider rider, Vector3? landing )
 	{
-		get
-		{
-			if ( !props.IsValid() ) props = Kit.Child( GameObject, "Overhead", Vector3.Zero, Rotation.Identity );
-			return props;
-		}
-	}
-
-	/// <summary>The stock controller hides the local body on foot. From above, the rider stands where they were left. While
-	/// dropping in, they hang from the mouse.</summary>
-	void Figure( Rider rider, Vector3? spot )
-	{
-		bool show = blend > .3f;
-		if ( !show )
+		if ( overheadShare <= FigureVisibleBlend )
 		{
 			if ( figure.IsValid() ) figure.Enabled = false;
 			return;
@@ -389,75 +363,61 @@ public sealed class OverheadEditor : Component, ICameraModifier
 			Avatar.Create( figure, Connection.Local );
 		}
 		figure.Enabled = true;
-		figure.WorldPosition = spot is Vector3 at ? at : rider.WorldPosition;
-		figure.WorldRotation = Rotation.FromYaw( spot != null ? now.Yaw : rider.StockController.EyeAngles.yaw );
+		figure.WorldPosition = landing ?? rider.WorldPosition;
+		figure.WorldRotation = Rotation.FromYaw( landing != null ? lens.Yaw : rider.StockController.EyeAngles.yaw );
 	}
 
-	void Plane()
+	void UpdateWorkGrid()
 	{
 		var builder = Builder.Current;
-		if ( !builder.IsValid() || builder.WorkHeight is not float level || !builder.Building ) { plane?.Hide(); return; }
+		bool buildingOnLevel = builder.IsValid() && builder.Building && builder.WorkHeight != null;
+		if ( !buildingOnLevel || WorkGridCentre( builder, builder.WorkHeight.Value ) is not Vector3 centre )
+		{
+			workGrid?.Hide();
+			return;
+		}
+		workGrid ??= new( Props );
+		workGrid.Show( course, centre, builder.WorkHeight.Value, lens.Distance );
+	}
+
+	Vector3? WorkGridCentre( Builder builder, float level )
+	{
 		var pieces = builder.PreviewPieces;
-		Vector3 at;
-		if ( pieces.Count > 0 )
+		if ( pieces.Count == 0 )
 		{
-			at = Vector3.Zero;
-			foreach ( var p in pieces ) at += p.Position;
-			at /= pieces.Count;
+			var aim = AimAtLevel( level );
+			return aim.Hit ? aim.Point : null;
 		}
-		else
-		{
-			var aim = Aiming.OnPlane( course, BuildView.Cursor.Position, BuildView.Cursor.Forward, Reach, level );
-			if ( !aim.Hit ) { plane?.Hide(); return; }
-			at = aim.Point;
-		}
-		plane ??= new( Props );
-		plane.Show( course, at, level, now.Distance );
+		var sum = Vector3.Zero;
+		foreach ( var piece in pieces ) sum += piece.Position;
+		return sum / pieces.Count;
 	}
 
-	// ---- hints
-
-	void Say( bool control )
+	void UpdateHint( bool control )
 	{
 		var builder = Builder.Current;
-		if ( !control || !builder.IsValid() ) { Hint = shown = ""; return; }
-		// The keys went down while last frame's line was on screen.
-		if ( nextLesson && lessons.Notice( shown, Did ) )
+		if ( !control || !builder.IsValid() )
 		{
-			nextLesson = .6f;
-			try
-			{
-				FileSystem.Data.CreateDirectory( "overshoot" );
-				FileSystem.Data.WriteJson( Learned, new Dictionary<string, int>( lessons.Done ) );
-			}
-			catch ( Exception e ) { Log.Warning( $"Hints not saved: {e.Message}" ); }
+			hints.Clear();
+			return;
 		}
-		if ( Dropping ) { shown = ""; Hint = "Click where to land"; return; }
-		shown = builder.Hint ?? "";
-		if ( !builder.Building ) shown = First;
-		else if ( builder.WorkHeight is float level )
-		{
-			// Measured from the ground below the part, which is what the eye compares it with.
-			var at = builder.PreviewPieces.Count > 0 ? builder.PreviewPieces[0].Position : goal.Focus;
-			float up = course.Ground.Solid( at ) ? level - course.Ground.HeightAt( at ) : level;
-			shown = $"Height {up:0}" + (shown.Length > 0 ? Between + shown : "");
-		}
-		else if ( builder.InHand is PieceKind kind && PieceInfo.Of( kind ).Structure ) shown += (shown.Length > 0 ? Between : "") + "Ctrl + wheel  Height";
-		Hint = lessons.Filter( shown );
+		hints.LearnFromInput();
+		if ( Dropping ) hints.ShowAlways( "Click where to land" );
+		else hints.ShowUntilLearned( HintFor( builder ) );
 	}
 
-	static bool Did( string key ) => key switch
+	string HintFor( Builder builder )
 	{
-		"WASD" => !Input.AnalogMove.IsNearlyZero(),
-		"Wheel" => Input.MouseWheel.y != 0,
-		"Middle mouse" => Input.Down( "Orbit" ) && Mouse.Delta.Length > 1,
-		"Ctrl + wheel" => Input.Down( "Duck" ) && Input.MouseWheel.y != 0,
-		"R" => Input.Pressed( "Rotate" ),
-		"C" => Input.Pressed( "Duplicate" ),
-		"X" => Input.Pressed( "Delete" ),
-		"Shift" => Input.Down( "Run" ) && Input.Pressed( "Attack1" ),
-		"Click" => Input.Pressed( "Attack1" ),
-		"Drag" => Builder.Current?.Count > 1 && Input.Released( "Attack1" ),
-		_ => false
-	};
+		if ( !builder.Building ) return OverheadHints.CameraControls;
+		var hint = builder.Hint ?? "";
+		if ( builder.WorkHeight is float level ) return HintMemory.Join( $"Height {HeightAboveGround( builder, level ):0}", hint );
+		bool structureInHand = builder.InHand is PieceKind kind && PieceInfo.Of( kind ).IsStructure;
+		return structureInHand ? HintMemory.Join( hint, OverheadHints.HeightControls ) : hint;
+	}
+
+	float HeightAboveGround( Builder builder, float level )
+	{
+		var point = builder.PreviewPieces.Count > 0 ? builder.PreviewPieces[0].Position : goalLens.Focus;
+		return course.Ground.IsSolid( point ) ? level - course.Ground.HeightAt( point ) : level;
+	}
 }

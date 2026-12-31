@@ -33,7 +33,7 @@ public static class StandingRoom
 
 	public static Vector3 OnTopOfEverything( Course course, Vector3 point )
 	{
-		float top = course.Ground.Solid( point ) ? MathF.Max( point.z, course.Ground.HeightAt( point ) ) : point.z;
+		float top = course.Ground.IsSolid( point ) ? MathF.Max( point.z, course.Ground.HeightAt( point ) ) : point.z;
 		foreach ( var piece in course.Near( Column.Translate( point.WithZ( 0 ) ) ) )
 			top = MathF.Max( top, course.BoundsOf( piece.Id ).Maxs.z );
 		return point.WithZ( top + OnTopClearance );

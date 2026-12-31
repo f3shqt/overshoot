@@ -2,7 +2,6 @@ namespace Overshoot;
 
 public enum GhostLook { Valid, Invalid, Selected }
 
-/// <summary>A preview made by <see cref="PieceArt.Ghost"/>. Moving it only sets a transform, and a repeated look costs nothing.</summary>
 public sealed class PieceGhost : Component
 {
 	public PieceKind Kind { get; private set; }
@@ -14,32 +13,33 @@ public sealed class PieceGhost : Component
 		Kind = kind;
 		glass = PieceArt.GlassBody( GameObject, kind );
 		lines = PieceArt.Outline( GameObject, kind, true );
-		Tint();
+		ApplyTints();
 	}
 
-	/// <summary>World pose, the same as <see cref="Piece.Pose"/>.</summary>
 	public void Place( Vector3 position, Rotation rotation ) => WorldTransform = new Transform( position, rotation );
 
 	public void Show( GhostLook look )
 	{
 		if ( look == Look ) return;
 		Look = look;
-		Tint();
+		ApplyTints();
 	}
 
-	void Tint()
+	void ApplyTints()
 	{
 		if ( !glass.IsValid() || !lines.IsValid() ) return;
-		glass.Tint = Look switch
-		{
-			GhostLook.Invalid => new Color( 1, .2f, .1f, .38f ),
-			GhostLook.Selected => new Color( 1, .62f, .16f, .32f ),
-			_ => new Color( .16f, .85f, .62f, .38f )
-		};
-		lines.Tint = Lines( Look );
+		glass.Tint = GlassTint( Look );
+		lines.Tint = LineTint( Look );
 	}
 
-	internal static Color Lines( GhostLook look ) => look switch
+	static Color GlassTint( GhostLook look ) => look switch
+	{
+		GhostLook.Invalid => new Color( 1, .2f, .1f, .38f ),
+		GhostLook.Selected => new Color( 1, .62f, .16f, .32f ),
+		_ => new Color( .16f, .85f, .62f, .38f )
+	};
+
+	internal static Color LineTint( GhostLook look ) => look switch
 	{
 		GhostLook.Invalid => new Color( 1, .42f, .28f, .95f ),
 		GhostLook.Selected => new Color( 1, .74f, .28f, .95f ),

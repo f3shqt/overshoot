@@ -1,87 +1,125 @@
-using System.Buffers.Binary;
+using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Overshoot;
 
-/// <summary>Decode RIFF/WAVE in its declared container width. Passing 24-bit
-/// or IEEE float bytes to a PCM16 playback path can turn a quiet file into
-/// full-scale static. The speaker always gets signed, downmixed PCM16.</summary>
 internal static class RadioWave
 {
-	static int U16( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadUInt16LittleEndian( data );
-	static int I32( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadInt32LittleEndian( data );
-	static uint Four( ReadOnlySpan<byte> data ) => BinaryPrimitives.ReadUInt32BigEndian( data );
+	const int ContainerHeaderLength = 12, ChunkHeaderLength = 8;
+	const int MinFileLength = 44, MinContainerLength = MinFileLength - ChunkHeaderLength;
+	const int PlainFormatLength = 16, ExtensibleFormatLength = 40;
+	const int ExtensionOffset = 18, MinExtensionLength = 22;
+	const int PcmEncoding = 1, FloatEncoding = 3, ExtensibleEncoding = 0xfffe;
+	const int MaxChannels = 8;
+	const int SilentByte = 128, FullScale = 32768;
+	const double LoudestFloat = 16;
 
-	internal static short[] Decode( byte[] data, out int rate )
+	readonly record struct WaveFormat( int Encoding, int Channels, int Rate, int SampleWidth )
 	{
-		var bytes = data.AsSpan();
-		if ( bytes.Length < 44 || Four( bytes ) != 0x52494646 || Four( bytes[8..] ) != 0x57415645 )
-			throw new InvalidOperationException();
-
-		int length = I32( bytes[4..] );
-		if ( length < 36 || length > bytes.Length - 8 ) throw new InvalidOperationException();
-		ReadOnlySpan<byte> fmt = default, audio = default;
-		for ( int pos = 12, end = length + 8; pos < end; )
-		{
-			if ( end - pos < 8 ) throw new InvalidOperationException();
-			uint id = Four( bytes[pos..] );
-			int size = I32( bytes[(pos + 4)..] );
-			pos += 8;
-			if ( size < 0 || size > end - pos ) throw new InvalidOperationException();
-			if ( id == 0x666d7420 ) // fmt
-			{
-				if ( !fmt.IsEmpty || !audio.IsEmpty || size < 16 ) throw new InvalidOperationException();
-				fmt = bytes.Slice( pos, size );
-			}
-			if ( id == 0x64617461 ) // data
-			{
-				if ( fmt.IsEmpty || !audio.IsEmpty || size == 0 ) throw new InvalidOperationException();
-				audio = bytes.Slice( pos, size );
-			}
-			pos += size + (size & 1);
-		}
-		if ( fmt.Length < 16 || audio.IsEmpty ) throw new InvalidOperationException();
-		int type = U16( fmt ), channels = U16( fmt[2..] ), stride = U16( fmt[12..] ), bits = U16( fmt[14..] );
-		rate = I32( fmt[4..] );
-		if ( type == 0xfffe )
-		{
-			// WAVE_FORMAT_EXTENSIBLE. Valid bits are aligned to the high
-			// end of each container, including 20-in-24 and 24-in-32.
-			if ( fmt.Length < 40 || U16( fmt[16..] ) < 22 || U16( fmt[16..] ) > fmt.Length - 18 ||
-				U16( fmt[18..] ) == 0 || U16( fmt[18..] ) > bits ||
-				Four( fmt[28..] ) != 0x00001000 || Four( fmt[32..] ) != 0x800000aa ||
-				Four( fmt[36..] ) != 0x00389b71 ) throw new InvalidOperationException();
-			type = I32( fmt[24..] );
-			if ( type == 3 && U16( fmt[18..] ) != bits ) throw new InvalidOperationException();
-		}
-		if ( channels is < 1 or > 8 || rate is < 8000 or > 192000 ||
-			!(type == 1 && bits is 8 or 16 or 24 or 32 || type == 3 && bits is 32 or 64) ||
-			stride != channels * (bits / 8) || I32( fmt[8..] ) != rate * stride ||
-			audio.Length % stride != 0 || audio.Length / stride > RadioLimits.FrameLimit )
-			throw new InvalidOperationException();
-
-		var output = new short[audio.Length / stride];
-		int width = bits / 8;
-		for ( int i = 0; i < output.Length; i++ )
-		{
-			double total = 0;
-			for ( int c = 0; c < channels; c++ )
-			{
-				if ( type == 3 )
-				{
-					double value = bits == 32 ? BitConverter.Int32BitsToSingle( I32( audio ) ) :
-						BitConverter.Int64BitsToDouble( BinaryPrimitives.ReadInt64LittleEndian( audio ) );
-					if ( !double.IsFinite( value ) || Math.Abs( value ) > 16 ) throw new InvalidOperationException();
-					total += value * 32768;
-				}
-				else
-				{
-					total += width == 1 ? (audio[0] - 128) * 256 :
-						BinaryPrimitives.ReadInt16LittleEndian( audio[(width - 2)..] );
-				}
-				audio = audio[width..];
-			}
-			output[i] = (short)Math.Clamp( Math.Round( total / channels ), short.MinValue, short.MaxValue );
-		}
-		return output;
+		internal int FrameWidth => Channels * SampleWidth;
 	}
+
+	internal static (short[] Mono, int Rate) Decode( byte[] data )
+	{
+		var (formatChunk, sampleChunk) = ReadChunks( data );
+		var format = ReadFormat( formatChunk.Span );
+		var samples = sampleChunk.Span;
+		if ( samples.Length % format.FrameWidth != 0 || samples.Length / format.FrameWidth > RadioLimits.FrameLimit )
+			throw new MalformedAudioException();
+		return (MixToMono( samples, format ), format.Rate);
+	}
+
+	static (ReadOnlyMemory<byte> Format, ReadOnlyMemory<byte> Samples) ReadChunks( byte[] data )
+	{
+		ReadOnlySpan<byte> file = data;
+		if ( file.Length < MinFileLength || !file.HasTag( "RIFF" ) || !file[8..].HasTag( "WAVE" ) ) throw new MalformedAudioException();
+		int containerLength = ReadInt32LittleEndian( file[4..] );
+		if ( containerLength < MinContainerLength || containerLength > file.Length - ChunkHeaderLength ) throw new MalformedAudioException();
+
+		ReadOnlyMemory<byte> format = default, samples = default;
+		int end = containerLength + ChunkHeaderLength;
+		for ( int position = ContainerHeaderLength; position < end; )
+		{
+			if ( end - position < ChunkHeaderLength ) throw new MalformedAudioException();
+			var header = file[position..];
+			int size = ReadInt32LittleEndian( header[4..] );
+			position += ChunkHeaderLength;
+			if ( size < 0 || size > end - position ) throw new MalformedAudioException();
+			if ( header.HasTag( "fmt " ) )
+			{
+				if ( !format.IsEmpty || !samples.IsEmpty || size < PlainFormatLength ) throw new MalformedAudioException();
+				format = data.AsMemory( position, size );
+			}
+			else if ( header.HasTag( "data" ) )
+			{
+				if ( format.IsEmpty || !samples.IsEmpty || size == 0 ) throw new MalformedAudioException();
+				samples = data.AsMemory( position, size );
+			}
+			int padding = size & 1;
+			position += size + padding;
+		}
+		if ( format.IsEmpty || samples.IsEmpty ) throw new MalformedAudioException();
+		return (format, samples);
+	}
+
+	static WaveFormat ReadFormat( ReadOnlySpan<byte> chunk )
+	{
+		int encoding = ReadUInt16LittleEndian( chunk ), channels = ReadUInt16LittleEndian( chunk[2..] );
+		int rate = ReadInt32LittleEndian( chunk[4..] ), bytesPerSecond = ReadInt32LittleEndian( chunk[8..] );
+		int frameWidth = ReadUInt16LittleEndian( chunk[12..] ), bits = ReadUInt16LittleEndian( chunk[14..] );
+		if ( encoding == ExtensibleEncoding ) encoding = ReadExtensibleEncoding( chunk, bits );
+
+		bool supportedSamples = encoding == PcmEncoding && bits is 8 or 16 or 24 or 32 || encoding == FloatEncoding && bits is 32 or 64;
+		var format = new WaveFormat( encoding, channels, rate, bits / 8 );
+		if ( channels is < 1 or > MaxChannels || !RadioLimits.IsPlayableRate( rate ) || !supportedSamples ||
+			frameWidth != format.FrameWidth || bytesPerSecond != rate * frameWidth ) throw new MalformedAudioException();
+		return format;
+	}
+
+	// Valid bits sit at the high end of each container, so 20-in-24 and 24-in-32 decode like full-width samples.
+	static int ReadExtensibleEncoding( ReadOnlySpan<byte> chunk, int containerBits )
+	{
+		if ( chunk.Length < ExtensibleFormatLength ) throw new MalformedAudioException();
+		int extensionLength = ReadUInt16LittleEndian( chunk[16..] );
+		int validBits = ReadUInt16LittleEndian( chunk[18..] );
+		int encoding = ReadInt32LittleEndian( chunk[24..] );
+		if ( extensionLength < MinExtensionLength || extensionLength > chunk.Length - ExtensionOffset ||
+			validBits == 0 || validBits > containerBits || !HasStandardSubformatSuffix( chunk ) ) throw new MalformedAudioException();
+		if ( encoding == FloatEncoding && validBits != containerBits ) throw new MalformedAudioException();
+		return encoding;
+	}
+
+	// Every standard subformat GUID is the encoding followed by 0000-0010-8000-00aa00389b71.
+	static bool HasStandardSubformatSuffix( ReadOnlySpan<byte> chunk ) =>
+		ReadUInt32BigEndian( chunk[28..] ) == 0x00001000 &&
+		ReadUInt32BigEndian( chunk[32..] ) == 0x800000aa &&
+		ReadUInt32BigEndian( chunk[36..] ) == 0x00389b71;
+
+	static short[] MixToMono( ReadOnlySpan<byte> samples, WaveFormat format )
+	{
+		var mono = new short[samples.Length / format.FrameWidth];
+		int channels = format.Channels, width = format.SampleWidth;
+		bool isFloat = format.Encoding == FloatEncoding;
+		int position = 0;
+		for ( int frame = 0; frame < mono.Length; frame++ )
+		{
+			double sum = 0;
+			for ( int channel = 0; channel < channels; channel++, position += width )
+				sum += isFloat ? ReadFloatSample( samples[position..], width ) : ReadPcmSample( samples[position..], width );
+			mono[frame] = (short)Math.Clamp( Math.Round( sum / channels ), short.MinValue, short.MaxValue );
+		}
+		return mono;
+	}
+
+	static double ReadFloatSample( ReadOnlySpan<byte> sample, int width )
+	{
+		double value = width == sizeof( float )
+			? BitConverter.Int32BitsToSingle( ReadInt32LittleEndian( sample ) )
+			: BitConverter.Int64BitsToDouble( ReadInt64LittleEndian( sample ) );
+		if ( !double.IsFinite( value ) || Math.Abs( value ) > LoudestFloat ) throw new MalformedAudioException();
+		return value * FullScale;
+	}
+
+	static int ReadPcmSample( ReadOnlySpan<byte> sample, int width ) => width == 1
+		? (sample[0] - SilentByte) * 256
+		: ReadInt16LittleEndian( sample[(width - sizeof( short ))..] );
 }

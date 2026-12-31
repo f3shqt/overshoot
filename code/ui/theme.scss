@@ -41,3 +41,10 @@ $plate: rgba(12, 34, 38, .88);
 	&:hover { background-color: $text; border-color: $text; color: $bg; }
 	&:active { background-color: $bg; border-color: $accent; color: $accent; }
 }
+
+@mixin truncated
+{
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

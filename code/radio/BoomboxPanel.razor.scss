@@ -61,7 +61,6 @@ BoomboxPanel {
 		gap: 8px;
 		flex-shrink: 0;
 		i { font-size: 20px; font-variation-settings: 'FILL' 1, 'wght' 400, 'opsz' 24; }
-		// Lit, but only one button is filled.
 		&.on { border-color: $accent; color: $accent; }
 		&.play, &.main { @include primary; }
 		&.play.disabled { border-color: $edge; background-color: $bg; color: $muted; }
@@ -103,8 +102,13 @@ BoomboxPanel {
 		padding: 0 24px 16px;
 		gap: 8px;
 		.tab { height: 32px; }
-		// Three friends with long names still leave room for the count.
-		.friend { flex-shrink: 1; min-width: 56px; max-width: 120px; padding: 0 8px; label { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; } }
+		.friend {
+			flex-shrink: 1;
+			min-width: 56px;
+			max-width: 120px;
+			padding: 0 8px;
+			label { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+		}
 		.count { margin-left: auto; }
 	}
 

@@ -51,7 +51,7 @@ public sealed class RiderCamera : Component, ICameraModifier
 	{
 		float speed = stockController.Body.Velocity.WithZ( 0 ).Length;
 		float targetShare = Easing.SmoothStep( WideningStartSpeed, FullWideningSpeed, speed );
-		wideningShare = Easing.Mix( wideningShare, targetShare, 1 - MathF.Exp( -WideningPerSecond * Time.Delta ) );
+		wideningShare = Easing.Mix( wideningShare, targetShare, Easing.ShareCovered( WideningPerSecond, Time.Delta ) );
 		if ( wideningShare > NoticeableOffset ) camera.FieldOfView = view.FieldOfView += wideningShare * MaxWideningDegrees;
 	}
 

@@ -1,351 +1,328 @@
 namespace Overshoot;
 
-/// <summary>
-/// Native FLAC, RFC 9639 sections 8 and 9. Decode one local selection to mono
-/// on a worker. No tag contents, file names or decoder state leave this call.
-/// </summary>
-internal static class RadioFlac
+// Codes, tables and limits follow RFC 9639, sections 8 and 9.
+internal sealed class RadioFlac
 {
-	const int Limit = 24 * 1024 * 1024;
+	const int MinFileLength = 42, StreamInfoLength = 34, StreamDigestLength = 16;
+	const int StreamInfoType = 0, ForbiddenMetadataType = 127;
+	const int MinDepth = 8, MinBlockSize = 16;
+	const int MetadataBlocksPerTurn = 4096, SamplesPerTurn = 384 * 1024;
+	const int InitialOutputLength = 4096, OutputBits = 16;
+	const int FrameSync = 0x7ffc;
+	const int LeftSideLayout = 8, SideRightLayout = 9, MidSideLayout = 10;
+	const int ConstantSubframe = 0, VerbatimSubframe = 1, FirstFixedSubframe = 8, LastFixedSubframe = 12, FirstLpcSubframe = 32;
+	const int MaxLpcOrder = 32, ForbiddenLpcPrecision = 16;
+	const long LargestFoldedResidual = 0xfffffffe;
+	const int HeaderCrcBits = 8, FrameCrcBits = 16;
+
 	static readonly int[] Rates = { 0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000 };
 	static readonly int[] Depths = { 0, 8, 12, 0, 16, 20, 24, 32 };
-	static readonly int[][] Fixed =
+	static readonly int[][] FixedCoefficients =
 	{
 		Array.Empty<int>(), new[] { 1 }, new[] { 2, -1 }, new[] { 3, -3, 1 }, new[] { 4, -6, 4, -1 }
 	};
-	static readonly int[] HeaderCrc = CrcTable( 8, 0x07 );
-	static readonly int[] FrameCrc = CrcTable( 16, 0x8005 );
-	static readonly int[] LeadingZeros = CountZeros();
+	static readonly RadioCrc HeaderCrc = new( HeaderCrcBits, 0x07 );
+	static readonly RadioCrc FrameCrc = new( FrameCrcBits, 0x8005 );
 
-	static InvalidOperationException Invalid() => new( "Invalid or unsupported FLAC stream." );
+	readonly FlacBitReader bits;
+	readonly int depth, channels, minBlockSize, maxBlockSize, minFrameLength, maxFrameLength, outputLimit;
+	readonly long declaredLength;
+	readonly int[] lpcCoefficients = new int[MaxLpcOrder];
+	readonly long[] samples, channelSum;
+	short[] output = Array.Empty<short>();
+	int written, framesRead, firstBlockSize;
+	bool metadataFinished;
+	bool? variableBlockSizes;
 
-	static int[] CrcTable( int width, int polynomial )
+	bool frameInProgress;
+	int frameStart, blockSize, channelLayout, nextChannel;
+
+	internal int Rate { get; }
+	internal short[] Mono { get; private set; }
+	internal bool IsFinished => Mono != null;
+
+	bool FixedBlockSize => variableBlockSizes == false;
+
+	internal RadioFlac( byte[] data )
 	{
-		var table = new int[256];
-		int top = 1 << (width - 1);
-		for ( int i = 0; i < table.Length; ++i )
-		{
-			int crc = i << (width - 8);
-			for ( int b = 0; b < 8; ++b ) crc = (crc << 1) ^ ((crc & top) != 0 ? polynomial : 0);
-			table[i] = crc & ((1 << width) - 1);
-		}
-		return table;
+		if ( data == null || data.Length < MinFileLength || !new ReadOnlySpan<byte>( data ).HasTag( "fLaC" ) ) throw new MalformedAudioException();
+		bits = new( data );
+		bits.SkipBytes( 4 );
+		metadataFinished = bits.ReadFlag();
+		if ( bits.Read( 7 ) != StreamInfoType || bits.Read( 24 ) != StreamInfoLength ) throw new MalformedAudioException();
+		minBlockSize = bits.Read( 16 );
+		maxBlockSize = bits.Read( 16 );
+		minFrameLength = bits.Read( 24 );
+		maxFrameLength = bits.Read( 24 );
+		Rate = bits.Read( 20 );
+		channels = bits.Read( 3 ) + 1;
+		depth = bits.Read( 5 ) + 1;
+		declaredLength = bits.ReadLong( 36 );
+		if ( declaredLength > RadioLimits.FrameLimit || !RadioLimits.IsPlayableRate( Rate ) || depth < MinDepth ||
+			minBlockSize < MinBlockSize || maxBlockSize < minBlockSize ||
+			maxFrameLength != 0 && minFrameLength > maxFrameLength ) throw new MalformedAudioException();
+		bits.SkipBytes( StreamDigestLength );
+		samples = new long[maxBlockSize];
+		channelSum = new long[maxBlockSize];
+		outputLimit = declaredLength == 0 ? RadioLimits.FrameLimit : (int)declaredLength;
 	}
 
-	static int[] CountZeros()
+	internal void DecodeSome()
 	{
-		var table = new int[256];
-		table[0] = 8;
-		for ( int i = 1; i < table.Length; ++i ) table[i] = table[i >> 1] - 1;
-		return table;
+		if ( !SkipMetadata() ) return;
+		int samplesLeft = SamplesPerTurn;
+		while ( frameInProgress || !bits.AtEnd )
+		{
+			if ( !frameInProgress ) StartFrame();
+			for ( ; nextChannel < channels; nextChannel++ )
+			{
+				if ( blockSize > samplesLeft ) return;
+				samplesLeft -= blockSize;
+				ReadSubframe( IsSideChannel( nextChannel ) ? depth + 1 : depth );
+				MixChannel( nextChannel );
+			}
+			FinishFrame();
+		}
+		if ( framesRead == 0 || declaredLength != 0 && written != declaredLength ) throw new MalformedAudioException();
+		if ( written != output.Length ) Array.Resize( ref output, written );
+		Mono = output;
 	}
 
-	internal sealed class Reader
+	bool SkipMetadata()
 	{
-		const int Batch = 384 * 1024;
-		readonly byte[] data;
-		readonly int[] lpc = new int[32];
-		int cursor, left;
-		long bits;
-		readonly int depth, channels, minBlock, maxBlock, minSize, maxSize, cap;
-		readonly long total;
-		bool lastMetadata;
-		int mode = -1, fixedBlock, frames, written;
-		int start, block, layout, channel;
-		readonly long[] samples, sum;
-		short[] output = Array.Empty<short>();
-		internal int Rate { get; }
-
-		// Big-endian bit reader. The low 'left' bits hold the remainder of the
-		// last byte. Reads are at most 36 bits and never prefetch the next byte.
-		long Read( int count )
+		for ( int block = 0; !metadataFinished; block++ )
 		{
-			while ( left < count )
+			if ( block == MetadataBlocksPerTurn ) return false;
+			metadataFinished = bits.ReadFlag();
+			if ( bits.Read( 7 ) is StreamInfoType or ForbiddenMetadataType ) throw new MalformedAudioException();
+			bits.SkipBytes( bits.Read( 24 ) );
+		}
+		return true;
+	}
+
+	void StartFrame()
+	{
+		frameStart = bits.BytePosition;
+		ReadFrameHeader();
+		if ( blockSize > maxBlockSize || blockSize > outputLimit - written ) throw new MalformedAudioException();
+		if ( framesRead == 0 ) firstBlockSize = blockSize;
+		nextChannel = 0;
+		frameInProgress = true;
+	}
+
+	void ReadFrameHeader()
+	{
+		if ( bits.Read( 15 ) != FrameSync ) throw new MalformedAudioException();
+		bool variable = bits.ReadFlag();
+		if ( variableBlockSizes is { } expected && expected != variable ) throw new MalformedAudioException();
+		variableBlockSizes = variable;
+		int blockSizeCode = bits.Read( 4 ), rateCode = bits.Read( 4 );
+		channelLayout = bits.Read( 4 );
+		int depthCode = bits.Read( 3 );
+		bool reservedBit = bits.ReadFlag();
+		if ( reservedBit || channelLayout > MidSideLayout || ChannelsIn( channelLayout ) != channels ||
+			depthCode != 0 && Depths[depthCode] != depth ) throw new MalformedAudioException();
+		CheckFrameNumber( FixedBlockSize ? framesRead : written );
+		blockSize = ReadBlockSize( blockSizeCode );
+		if ( ReadRate( rateCode ) != Rate ) throw new MalformedAudioException();
+		bits.VerifyChecksum( frameStart, HeaderCrc, HeaderCrcBits );
+	}
+
+	static int ChannelsIn( int layout ) => layout < LeftSideLayout ? layout + 1 : 2;
+
+	bool IsSideChannel( int channel ) => channelLayout switch
+	{
+		SideRightLayout => channel == 0,
+		LeftSideLayout or MidSideLayout => channel == 1,
+		_ => false
+	};
+
+	int ReadBlockSize( int code ) => code switch
+	{
+		0 => throw new MalformedAudioException(),
+		1 => 192,
+		<= 5 => 144 << code,
+		6 => bits.Read( 8 ) + 1,
+		7 => bits.Read( 16 ) + 1,
+		_ => 1 << code
+	};
+
+	int ReadRate( int code ) => code switch
+	{
+		0 => Rate,
+		12 => bits.Read( 8 ) * 1000,
+		13 => bits.Read( 16 ),
+		14 => bits.Read( 16 ) * 10,
+		15 => throw new MalformedAudioException(),
+		_ => Rates[code]
+	};
+
+	// The number is stored like UTF-8, extended to seven bytes.
+	void CheckFrameNumber( int expected )
+	{
+		int first = bits.Read( 8 );
+		if ( first < 128 )
+		{
+			if ( first != expected ) throw new MalformedAudioException();
+			return;
+		}
+		int length = FlacBitReader.LeadingZerosOf( (byte)~first );
+		int maxLength = FixedBlockSize ? 6 : 7;
+		if ( length < 2 || length > maxLength ) throw new MalformedAudioException();
+		long number = first & (127 >> length);
+		for ( int i = 1; i < length; i++ )
+		{
+			int continuation = bits.Read( 8 );
+			if ( (continuation & 192) != 128 ) throw new MalformedAudioException();
+			number = (number << 6) | (uint)(continuation & 63);
+		}
+		int bitsInShorterForm = length == 2 ? 7 : length * 5 - 4;
+		if ( number < 1L << bitsInShorterForm || number != expected ) throw new MalformedAudioException();
+	}
+
+	void FinishFrame()
+	{
+		bits.SkipZeroPadding();
+		bits.VerifyChecksum( frameStart, FrameCrc, FrameCrcBits );
+		int frameLength = bits.BytePosition - frameStart;
+		if ( frameLength < minFrameLength || maxFrameLength != 0 && frameLength > maxFrameLength ) throw new MalformedAudioException();
+		bool tooShort = blockSize < minBlockSize || FixedBlockSize && blockSize != firstBlockSize;
+		bool tooLong = FixedBlockSize && blockSize > firstBlockSize;
+		if ( !bits.AtEnd && tooShort || tooLong ) throw new MalformedAudioException();
+		WriteBlock();
+		framesRead++;
+		frameInProgress = false;
+	}
+
+	// The output grows only with verified frames, so a header that claims a huge length reserves nothing.
+	void WriteBlock()
+	{
+		if ( written + blockSize > output.Length )
+		{
+			int wanted = Math.Max( written + blockSize, Math.Max( InitialOutputLength, output.Length * 2 ) );
+			Array.Resize( ref output, Math.Min( outputLimit, wanted ) );
+		}
+		int missingBits = Math.Max( 0, OutputBits - depth ), extraBits = Math.Max( 0, depth - OutputBits );
+		for ( int i = 0; i < blockSize; i++ )
+			output[written++] = (short)(((channelSum[i] << missingBits) / channels) >> extraBits);
+	}
+
+	void ReadSubframe( int sampleBits )
+	{
+		if ( bits.ReadFlag() ) throw new MalformedAudioException();
+		int type = bits.Read( 6 );
+		int wastedBits = bits.ReadFlag() ? (int)bits.ReadUnary( sampleBits - 2 ) + 1 : 0;
+		sampleBits -= wastedBits;
+		if ( type == ConstantSubframe ) Array.Fill( samples, bits.ReadSigned( sampleBits ), 0, blockSize );
+		else if ( type == VerbatimSubframe ) ReadRawSamples( blockSize, sampleBits );
+		else if ( type is >= FirstFixedSubframe and <= LastFixedSubframe ) ReadFixedSubframe( type - FirstFixedSubframe, sampleBits );
+		else if ( type >= FirstLpcSubframe ) ReadLpcSubframe( type - FirstLpcSubframe + 1, sampleBits );
+		else throw new MalformedAudioException();
+		if ( wastedBits != 0 )
+			for ( int i = 0; i < blockSize; i++ ) samples[i] <<= wastedBits;
+	}
+
+	void ReadRawSamples( int count, int sampleBits )
+	{
+		for ( int i = 0; i < count; i++ ) samples[i] = bits.ReadSigned( sampleBits );
+	}
+
+	void ReadFixedSubframe( int order, int sampleBits )
+	{
+		ReadWarmUp( order, sampleBits );
+		ReadResidual( order );
+		RestoreFromPrediction( FixedCoefficients[order], order, 0, sampleBits );
+	}
+
+	void ReadLpcSubframe( int order, int sampleBits )
+	{
+		ReadWarmUp( order, sampleBits );
+		int precision = bits.Read( 4 ) + 1;
+		int shift = (int)bits.ReadSigned( 5 );
+		if ( precision == ForbiddenLpcPrecision || shift < 0 ) throw new MalformedAudioException();
+		for ( int i = 0; i < order; i++ ) lpcCoefficients[i] = (int)bits.ReadSigned( precision );
+		ReadResidual( order );
+		RestoreFromPrediction( lpcCoefficients, order, shift, sampleBits );
+	}
+
+	void ReadWarmUp( int order, int sampleBits )
+	{
+		if ( order >= blockSize ) throw new MalformedAudioException();
+		ReadRawSamples( order, sampleBits );
+	}
+
+	void ReadResidual( int order )
+	{
+		int method = bits.Read( 2 ), partitions = 1 << bits.Read( 4 );
+		int partitionSize = blockSize / partitions;
+		if ( method > 1 || partitionSize <= order || partitionSize * partitions != blockSize ) throw new MalformedAudioException();
+		int parameterBits = 4 + method, unencodedMarker = (1 << parameterBits) - 1;
+		int start = order;
+		for ( int end = partitionSize; end <= blockSize; end += partitionSize )
+		{
+			int riceParameter = bits.Read( parameterBits );
+			if ( riceParameter == unencodedMarker ) ReadUnencodedResidual( start, end );
+			else ReadRiceResidual( start, end, riceParameter );
+			start = end;
+		}
+	}
+
+	void ReadUnencodedResidual( int start, int end )
+	{
+		int residualBits = bits.Read( 5 );
+		for ( int i = start; i < end; i++ ) samples[i] = residualBits == 0 ? 0 : bits.ReadSigned( residualBits );
+	}
+
+	void ReadRiceResidual( int start, int end, int riceParameter )
+	{
+		long maxQuotient = LargestFoldedResidual >> riceParameter;
+		for ( int i = start; i < end; i++ )
+		{
+			long folded = (bits.ReadUnary( maxQuotient ) << riceParameter) | bits.ReadLong( riceParameter );
+			if ( folded > LargestFoldedResidual ) throw new MalformedAudioException();
+			samples[i] = (folded >> 1) ^ -(folded & 1);
+		}
+	}
+
+	// Every restored sample is range-checked before use, which keeps later predictions from overflowing.
+	void RestoreFromPrediction( int[] coefficients, int order, int shift, int sampleBits )
+	{
+		for ( int i = order; i < blockSize; i++ )
+		{
+			long prediction = 0;
+			for ( int j = 0; j < order; j++ )
+				prediction += samples[i - 1 - j] * coefficients[j];
+			long sample = samples[i] + (prediction >> shift);
+			if ( !FitsIn( sampleBits, sample ) ) throw new MalformedAudioException();
+			samples[i] = sample;
+		}
+	}
+
+	static bool FitsIn( int bitCount, long sample )
+	{
+		long bound = 1L << (bitCount - 1);
+		return sample >= -bound && sample < bound;
+	}
+
+	void MixChannel( int channel )
+	{
+		if ( channel == 0 ) Array.Copy( samples, channelSum, blockSize );
+		else if ( channelLayout < LeftSideLayout )
+			for ( int i = 0; i < blockSize; i++ ) channelSum[i] += samples[i];
+		else
+			for ( int i = 0; i < blockSize; i++ )
 			{
-				if ( cursor >= data.Length ) throw Invalid();
-				bits = (bits << 8) | data[cursor++];
-				left += 8;
+				var (left, right) = RestoreStereo( channelSum[i], samples[i] );
+				if ( !FitsIn( depth, left ) || !FitsIn( depth, right ) ) throw new MalformedAudioException();
+				channelSum[i] = left + right;
 			}
-			left -= count;
-			return (bits >> left) & ((1L << count) - 1);
-		}
+	}
 
-		int Get( int count ) => (int)Read( count );
-		long Signed( int count )
-		{
-			long sign = 1L << (count - 1);
-			return (Read( count ) ^ sign) - sign;
-		}
-
-		// Consume a unary code a byte at a time. Bound the quotient before
-		// shifting it into a folded residual, even on a long run of zeros.
-		long Unary( long limit )
-		{
-			long zeros = 0;
-			int word = (int)(bits & ((1 << left) - 1));
-			if ( word == 0 )
-			{
-				zeros = left;
-				do
-				{
-					if ( zeros > limit || cursor >= data.Length ) throw Invalid();
-					word = data[cursor++];
-					if ( word == 0 ) zeros += 8;
-				} while ( word == 0 );
-				bits = word;
-				left = 8;
-			}
-			int after = 7 - LeadingZeros[word];
-			zeros += left - after - 1;
-			left = after;
-			return zeros <= limit ? zeros : throw Invalid();
-		}
-
-		void Skip( int bytes )
-		{
-			if ( bytes > data.Length - cursor ) throw Invalid();
-			cursor += bytes;
-		}
-
-		void Verify( int start, int width, int[] table )
-		{
-			int crc = 0;
-			int shift = width - 8, mask = (1 << width) - 1;
-			for ( int i = start; i < cursor; i++ )
-				crc = ((crc << 8) & mask) ^ table[(crc >> shift) ^ data[i]];
-			if ( Get( width ) != crc ) throw Invalid();
-		}
-
-		internal Reader( byte[] data )
-		{
-			if ( data == null || data.Length < 42 ) throw Invalid();
-			this.data = data;
-			if ( Read( 32 ) != 0x664c6143 ) throw Invalid(); // fLaC
-			lastMetadata = Get( 1 ) != 0;
-			if ( Get( 7 ) != 0 || Get( 24 ) != 34 ) throw Invalid();
-			minBlock = Get( 16 );
-			maxBlock = Get( 16 );
-			minSize = Get( 24 );
-			maxSize = Get( 24 );
-			Rate = Get( 20 );
-			channels = Get( 3 ) + 1;
-			depth = Get( 5 ) + 1;
-			total = Read( 36 );
-			if ( total > Limit || Rate is < 8000 or > 192000 || depth < 8 ||
-				minBlock < 16 || maxBlock < minBlock || maxSize != 0 && minSize > maxSize ) throw Invalid();
-			Skip( 16 ); // Optional stream digest. Verify each header and frame CRC instead.
-			samples = new long[maxBlock];
-			sum = new long[maxBlock];
-			cap = total == 0 ? Limit : (int)total;
-		}
-
-		// Resume between subframes. A single eight-channel frame can exceed
-		// the worker budget. Keep its partial sum and verify its CRC before
-		// publishing any of its samples. Null asks the caller for another turn.
-		internal short[] ReadChunk()
-		{
-			int headers = 0;
-			while ( !lastMetadata )
-			{
-				if ( ++headers > 4096 ) return null;
-				lastMetadata = Get( 1 ) != 0;
-				int type = Get( 7 );
-				if ( type is 0 or 127 ) throw Invalid();
-				Skip( Get( 24 ) );
-			}
-			int remaining = Batch;
-			while ( block != 0 || cursor < data.Length )
-			{
-				if ( block == 0 )
-				{
-					start = cursor;
-					block = Header( out layout );
-					if ( block > maxBlock || block > cap - written ) throw Invalid();
-					if ( frames == 0 ) fixedBlock = block;
-					channel = 0;
-				}
-				for ( ; channel < channels; channel++ )
-				{
-					if ( block > remaining ) return null;
-					remaining -= block;
-					bool side = layout == 9 ? channel == 0 : layout >= 8 && channel == 1;
-					Subframe( block, side ? depth + 1 : depth );
-					Mix( block, layout, channel );
-				}
-				if ( Get( left ) != 0 ) throw Invalid(); // zero padding to a byte boundary
-				Verify( start, 16, FrameCrc );
-				int size = cursor - start;
-				if ( size < minSize || maxSize != 0 && size > maxSize ) throw Invalid();
-				if ( cursor < data.Length && (block < minBlock || mode == 0 && block != fixedBlock) ||
-					mode == 0 && block > fixedBlock ) throw Invalid();
-
-				// Do not reserve the declared sample count on an unverified header.
-				// A zero count denotes an unknown length and gets the same hard limit.
-				if ( written + block > output.Length )
-				{
-					int needed = Math.Max( written + block, Math.Max( 4096, output.Length * 2 ) );
-					Array.Resize( ref output, Math.Min( cap, needed ) );
-				}
-				int up = Math.Max( 0, 16 - depth ), down = Math.Max( 0, depth - 16 );
-				for ( int i = 0; i < block; ++i )
-					output[written++] = (short)(((sum[i] << up) / channels) >> down);
-				frames++;
-				block = 0;
-			}
-			if ( frames == 0 || total != 0 && written != total ) throw Invalid();
-			if ( written != output.Length ) Array.Resize( ref output, written );
-			return output;
-		}
-
-		int Header( out int layout )
-		{
-			int start = cursor;
-			if ( Get( 15 ) != 0x7ffc ) throw Invalid();
-			int strategy = Get( 1 );
-			if ( mode != -1 && mode != strategy ) throw Invalid();
-			mode = strategy;
-			int sizeCode = Get( 4 ), rateCode = Get( 4 );
-			layout = Get( 4 );
-			int depthCode = Get( 3 );
-			if ( Get( 1 ) != 0 || layout > 10 || (layout < 8 ? layout + 1 : 2) != channels ||
-				depthCode != 0 && Depths[depthCode] != depth ) throw Invalid();
-			CheckNumber( mode == 0 ? frames : written );
-			int block = sizeCode switch
-			{
-				0 => throw Invalid(),
-				1 => 192,
-				<= 5 => 144 << sizeCode,
-				6 => Get( 8 ) + 1,
-				7 => Get( 16 ) + 1,
-				_ => 1 << sizeCode
-			};
-			int rate = rateCode switch
-			{
-				0 => Rate,
-				12 => Get( 8 ) * 1000,
-				13 => Get( 16 ),
-				14 => Get( 16 ) * 10,
-				15 => throw Invalid(),
-				_ => Rates[rateCode]
-			};
-			if ( rate != Rate ) throw Invalid();
-			Verify( start, 8, HeaderCrc );
-			return block;
-		}
-
-		// FLAC's extended UTF-8 integer is a consecutive frame number on
-		// fixed-block streams and the first sample index on variable streams.
-		void CheckNumber( int expected )
-		{
-			int first = Get( 8 );
-			if ( first < 128 )
-			{
-				if ( first != expected ) throw Invalid();
-				return;
-			}
-			int length = LeadingZeros[255 ^ first];
-			if ( length is < 2 or > 7 || mode == 0 && length > 6 ) throw Invalid();
-			long value = first & (127 >> length);
-			for ( int i = 1; i < length; i++ )
-			{
-				int tail = Get( 8 );
-				if ( (tail & 192) != 128 ) throw Invalid();
-				value = (value << 6) | (uint)(tail & 63);
-			}
-			long minimum = 1L << (length == 2 ? 7 : length * 5 - 4);
-			if ( value < minimum || value != expected ) throw Invalid();
-		}
-
-		void Subframe( int block, int width )
-		{
-			if ( Get( 1 ) != 0 ) throw Invalid();
-			int type = Get( 6 );
-			int wasted = Get( 1 ) == 0 ? 0 : (int)Unary( width - 2 ) + 1;
-			width -= wasted;
-			if ( type == 0 ) Array.Fill( samples, Signed( width ), 0, block );
-			else if ( type == 1 )
-			{
-				for ( int i = 0; i < block; i++ ) samples[i] = Signed( width );
-			}
-			else
-			{
-				if ( type < 8 || type is > 12 and < 32 ) throw Invalid();
-				int order = type < 32 ? type - 8 : type - 31;
-				if ( order >= block ) throw Invalid();
-				for ( int i = 0; i < order; ++i ) samples[i] = Signed( width );
-				int shift = 0;
-				var coefficients = lpc;
-				if ( type < 32 ) coefficients = Fixed[order];
-				else
-				{
-					int precision = Get( 4 ) + 1;
-					shift = (int)Signed( 5 );
-					if ( precision == 16 || shift < 0 ) throw Invalid();
-					for ( int i = 0; i < order; ++i ) lpc[i] = (int)Signed( precision );
-				}
-				Residual( block, order );
-				// A side sample can use 33 signed bits. Range-check each restored
-				// value before it participates in another 32-tap prediction.
-				long bound = 1L << (width - 1);
-				for ( int i = order; i < block; ++i )
-				{
-					long prediction = 0;
-					for ( int j = 0; j < order; j++ )
-						prediction += samples[i - 1 - j] * coefficients[j];
-					long value = samples[i] + (prediction >> shift);
-					if ( value < -bound || value >= bound ) throw Invalid();
-					samples[i] = value;
-				}
-			}
-			if ( wasted != 0 )
-				for ( int i = 0; i < block; ++i ) samples[i] <<= wasted;
-		}
-
-		void Residual( int block, int order )
-		{
-			int method = Get( 2 ), parts = 1 << Get( 4 );
-			int span = block / parts;
-			if ( method > 1 || span <= order || span * parts != block ) throw Invalid();
-			int width = 4 + method;
-			int i = order;
-			for ( int end = span; end <= block; end += span )
-			{
-				int k = Get( width );
-				if ( k == (1 << width) - 1 )
-				{
-					int raw = Get( 5 );
-					for ( ; i < end; i++ ) samples[i] = raw == 0 ? 0 : Signed( raw );
-					continue;
-				}
-				const long max = 0xfffffffeL;
-				for ( ; i < end; i++ )
-				{
-					long folded = (Unary( max >> k ) << k) | Read( k );
-					if ( folded > max ) throw Invalid();
-					samples[i] = (folded >> 1) ^ -(folded & 1);
-				}
-			}
-		}
-
-		void Mix( int block, int layout, int channel )
-		{
-			if ( channel == 0 ) { Array.Copy( samples, sum, block ); return; }
-			if ( layout < 8 )
-			{
-				for ( int i = 0; i < block; ++i ) sum[i] += samples[i];
-				return;
-			}
-			long bound = 1L << (depth - 1);
-			for ( int i = 0; i < block; ++i )
-			{
-				long a = sum[i], b = samples[i];
-				long l, r;
-				if ( layout == 8 ) { l = a; r = a - b; }
-				else if ( layout == 9 ) { l = a + b; r = b; }
-				else { r = a - (b >> 1); l = r + b; }
-				if ( l < -bound || l >= bound || r < -bound || r >= bound ) throw Invalid();
-				sum[i] = l + r;
-			}
-		}
+	(long Left, long Right) RestoreStereo( long first, long second )
+	{
+		if ( channelLayout == LeftSideLayout ) return (first, first - second);
+		if ( channelLayout == SideRightLayout ) return (first + second, second);
+		long right = first - (second >> 1);
+		return (right + second, right);
 	}
 }

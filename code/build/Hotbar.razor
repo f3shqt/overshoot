@@ -1,4 +1,3 @@
-@* What is in my hand, and what else can I reach? *@
 @using System
 @using System.Linq
 @using Sandbox
@@ -6,13 +5,13 @@
 @namespace Overshoot
 @inherits Panel
 
-<root class="@(B?.PaletteOpen == true || BuildView.Overhead ? "away" : "")">
-	@if ( B.IsValid() )
+<root class="@(builder?.PaletteOpen == true || BuildView.Overhead ? "away" : "")">
+	@if ( builder.IsValid() )
 	{
-		@for ( int i = 0; i < Builder.Slots; i++ )
+		@for ( int i = 0; i < HotbarSlots.Count; i++ )
 		{
-			var item = BuildItem.Find( B.Hotbar[i] );
-			<div class="slot @(B.SlotActive && B.Slot == i ? "active" : "") @(item == null ? "empty" : "")">
+			var item = BuildItem.Find( builder.Hotbar[i] );
+			<div class="slot @(builder.HoldsLastSlot && builder.LastSlot == i ? "active" : "") @(item == null ? "empty" : "")">
 				@if ( item != null )
 				{
 					<img src="@item.Image" />
@@ -25,13 +24,11 @@
 
 @code
 {
-	Builder B => Builder.Current;
+	Builder builder => Builder.Current;
 
 	protected override int BuildHash()
 	{
-		if ( !B.IsValid() ) return 0;
-		int items = 0;
-		foreach ( var key in B.Hotbar ) items = HashCode.Combine( items, key );
-		return HashCode.Combine( items, B.Slot, B.SlotActive, B.PaletteOpen, BuildView.Overhead );
+		if ( !builder.IsValid() ) return 0;
+		return HashCode.Combine( builder.HotbarHash, builder.LastSlot, builder.HoldsLastSlot, builder.PaletteOpen, BuildView.Overhead );
 	}
 }

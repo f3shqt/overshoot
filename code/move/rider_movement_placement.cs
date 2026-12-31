@@ -124,7 +124,7 @@ public sealed partial class RiderMovement
 
 	void OnCourseChanged( Change change )
 	{
-		bool addsColliders = change.Added.Length + change.Terrain.Length + change.Shown.Length > 0;
+		bool addsColliders = change.Added.Length + change.Terrain.Length + change.ShownScenery.Length > 0;
 		if ( addsColliders ) collidersSettled = ColliderSettleSeconds;
 	}
 }

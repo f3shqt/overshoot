@@ -1,9 +1,10 @@
 namespace Overshoot;
 
-/// <summary>Convex overlap and containment for placement. No scene access.</summary>
 public static class Solids
 {
 	public const float TouchSkin = .6f;
+	const float SamePlaneTolerance = .02f, SameDirectionDot = .99995f;
+	const float MinEdgeLengthSquared = 1e-6f, MinFaceCrossSquared = 1e-4f, MinEdgeCrossSquared = 1e-3f;
 
 	public static Vector3[] World( Vector3[] hull, Transform pose )
 	{
@@ -15,74 +16,36 @@ public static class Solids
 	public static BBox Bounds( Piece piece )
 	{
 		var size = piece.Info.Size;
-		var box = new BBox( new Vector3( -size.x / 2, -size.y / 2, 0 ), new Vector3( size.x / 2, size.y / 2, size.z ) );
+		var localBox = new BBox( new Vector3( -size.x / 2, -size.y / 2, 0 ), new Vector3( size.x / 2, size.y / 2, size.z ) );
 		var low = new Vector3( float.MaxValue );
 		var high = new Vector3( float.MinValue );
-		foreach ( var corner in box.Corners )
+		foreach ( var localCorner in localBox.Corners )
 		{
-			var p = piece.Position + piece.Rotation * corner;
-			low = Vector3.Min( low, p );
-			high = Vector3.Max( high, p );
+			var corner = piece.Position + piece.Rotation * localCorner;
+			low = Vector3.Min( low, corner );
+			high = Vector3.Max( high, corner );
 		}
 		return new BBox( low, high );
 	}
 
-	/// <summary>Unique face normals and edges of a convex point set, by brute force. Hulls have at most eight points.</summary>
-	static (List<Vector3> Normals, List<Vector3> Edges) Axes( Vector3[] p )
-	{
-		var normals = new List<Vector3>();
-		var edges = new List<Vector3>();
-		void Add( List<Vector3> list, Vector3 v )
-		{
-			if ( v.LengthSquared < 1e-6f ) return;
-			v = v.Normal;
-			foreach ( var old in list )
-				if ( MathF.Abs( Vector3.Dot( old, v ) ) > .99995f ) return;
-			list.Add( v );
-		}
-		for ( int i = 0; i < p.Length; i++ )
-			for ( int j = i + 1; j < p.Length; j++ )
-				for ( int k = j + 1; k < p.Length; k++ )
-				{
-					var n = Vector3.Cross( p[j] - p[i], p[k] - p[i] );
-					if ( n.LengthSquared < 1e-4f ) continue;
-					n = n.Normal;
-					float d = Vector3.Dot( n, p[i] );
-					bool above = false, below = false;
-					foreach ( var q in p )
-					{
-						float s = Vector3.Dot( n, q ) - d;
-						above |= s > .02f;
-						below |= s < -.02f;
-					}
-					if ( above && below ) continue;
-					Add( normals, n );
-					Add( edges, p[j] - p[i] );
-					Add( edges, p[k] - p[i] );
-					Add( edges, p[k] - p[j] );
-				}
-		return (normals, edges);
-	}
-
-	/// <summary>True when two convex hulls share more than <paramref name="skin"/> of depth. Touching faces do not count.</summary>
 	public static bool Overlap( Vector3[] a, Vector3[] b, float skin = TouchSkin )
 	{
-		bool Apart( Vector3 axis )
+		bool IsSeparating( Vector3 axis )
 		{
-			float a0 = float.MaxValue, a1 = float.MinValue, b0 = a0, b1 = a1;
-			foreach ( var p in a ) { float d = Vector3.Dot( p, axis ); a0 = MathF.Min( a0, d ); a1 = MathF.Max( a1, d ); }
-			foreach ( var p in b ) { float d = Vector3.Dot( p, axis ); b0 = MathF.Min( b0, d ); b1 = MathF.Max( b1, d ); }
-			return MathF.Min( a1, b1 ) - MathF.Max( a0, b0 ) <= skin;
+			var (lowA, highA) = Extent( a, axis );
+			var (lowB, highB) = Extent( b, axis );
+			return MathF.Min( highA, highB ) - MathF.Max( lowA, lowB ) <= skin;
 		}
-		var first = Axes( a );
-		foreach ( var n in first.Normals ) if ( Apart( n ) ) return false;
-		var second = Axes( b );
-		foreach ( var n in second.Normals ) if ( Apart( n ) ) return false;
-		foreach ( var u in first.Edges )
-			foreach ( var v in second.Edges )
+
+		var axesA = FindAxes( a );
+		if ( axesA.Normals.Any( IsSeparating ) ) return false;
+		var axesB = FindAxes( b );
+		if ( axesB.Normals.Any( IsSeparating ) ) return false;
+		foreach ( var edgeA in axesA.Edges )
+			foreach ( var edgeB in axesB.Edges )
 			{
-				var n = Vector3.Cross( u, v );
-				if ( n.LengthSquared > 1e-3f && Apart( n.Normal ) ) return false;
+				var axis = Vector3.Cross( edgeA, edgeB );
+				if ( axis.LengthSquared > MinEdgeCrossSquared && IsSeparating( axis.Normal ) ) return false;
 			}
 		return true;
 	}
@@ -90,26 +53,78 @@ public static class Solids
 	public static bool Overlap( Piece a, Piece b, float skin = TouchSkin )
 	{
 		if ( !Touch( Bounds( a ), Bounds( b ), -skin ) ) return false;
-		foreach ( var p in a.Info.Hulls )
+		foreach ( var hullA in a.Info.Hulls )
 		{
-			var x = World( p, a.Pose );
-			foreach ( var q in b.Info.Hulls )
-				if ( Overlap( x, World( q, b.Pose ), skin ) ) return true;
+			var worldA = World( hullA, a.Pose );
+			foreach ( var hullB in b.Info.Hulls )
+				if ( Overlap( worldA, World( hullB, b.Pose ), skin ) ) return true;
 		}
 		return false;
 	}
 
-	public static bool Overlap( Piece a, BBox box, float skin = TouchSkin )
+	public static bool Overlap( Piece piece, BBox box, float skin = TouchSkin )
 	{
-		if ( !Touch( Bounds( a ), box, -skin ) ) return false;
+		if ( !Touch( Bounds( piece ), box, -skin ) ) return false;
 		var corners = box.Corners.ToArray();
-		foreach ( var hull in a.Info.Hulls )
-			if ( Overlap( World( hull, a.Pose ), corners, skin ) ) return true;
-		return false;
+		return piece.Info.Hulls.Any( hull => Overlap( World( hull, piece.Pose ), corners, skin ) );
 	}
 
 	public static bool Touch( BBox a, BBox b, float grow = 0 ) =>
 		a.Mins.x <= b.Maxs.x + grow && b.Mins.x <= a.Maxs.x + grow &&
 		a.Mins.y <= b.Maxs.y + grow && b.Mins.y <= a.Maxs.y + grow &&
 		a.Mins.z <= b.Maxs.z + grow && b.Mins.z <= a.Maxs.z + grow;
+
+	static (float Low, float High) Extent( Vector3[] hull, Vector3 axis )
+	{
+		float low = float.MaxValue, high = float.MinValue;
+		foreach ( var point in hull )
+		{
+			float distance = Vector3.Dot( point, axis );
+			low = MathF.Min( low, distance );
+			high = MathF.Max( high, distance );
+		}
+		return (low, high);
+	}
+
+	static (List<Vector3> Normals, List<Vector3> Edges) FindAxes( Vector3[] hull )
+	{
+		var normals = new List<Vector3>();
+		var edges = new List<Vector3>();
+		for ( int i = 0; i < hull.Length; i++ )
+			for ( int j = i + 1; j < hull.Length; j++ )
+				for ( int k = j + 1; k < hull.Length; k++ )
+				{
+					var cross = Vector3.Cross( hull[j] - hull[i], hull[k] - hull[i] );
+					if ( cross.LengthSquared < MinFaceCrossSquared ) continue;
+					var normal = cross.Normal;
+					if ( !IsOnSurface( hull, hull[i], normal ) ) continue;
+					AddDirection( normals, normal );
+					AddDirection( edges, hull[j] - hull[i] );
+					AddDirection( edges, hull[k] - hull[i] );
+					AddDirection( edges, hull[k] - hull[j] );
+				}
+		return (normals, edges);
+	}
+
+	static bool IsOnSurface( Vector3[] hull, Vector3 planePoint, Vector3 planeNormal )
+	{
+		float planeDistance = Vector3.Dot( planeNormal, planePoint );
+		bool hasPointAbove = false, hasPointBelow = false;
+		foreach ( var point in hull )
+		{
+			float height = Vector3.Dot( planeNormal, point ) - planeDistance;
+			hasPointAbove |= height > SamePlaneTolerance;
+			hasPointBelow |= height < -SamePlaneTolerance;
+		}
+		return !(hasPointAbove && hasPointBelow);
+	}
+
+	static void AddDirection( List<Vector3> directions, Vector3 vector )
+	{
+		if ( vector.LengthSquared < MinEdgeLengthSquared ) return;
+		var direction = vector.Normal;
+		foreach ( var known in directions )
+			if ( MathF.Abs( Vector3.Dot( known, direction ) ) > SameDirectionDot ) return;
+		directions.Add( direction );
+	}
 }

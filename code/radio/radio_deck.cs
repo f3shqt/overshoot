@@ -2,60 +2,46 @@ using System.Threading.Tasks;
 
 namespace Overshoot;
 
-/// <summary>One group on this machine. It listens, and when the track is ours it also reads and sends it.
-/// Linked cabinets receive the exact same samples in the same update, never another network broadcast.</summary>
 internal sealed class RadioDeck
 {
-	const double Drain = .35;
-	readonly Radio owner;
-	readonly bool local;
+	const double SpeakerDrainSeconds = .35, MaxPacketDelaySeconds = .20;
+	const double ReportAtOnce = 0;
+	const int MaxWritesPerUpdate = 12, MinQueuedSamples = 2048, QueuesPerSecond = 6;
+
+	readonly Radio radio;
+	readonly bool isPrivate;
+	RadioPcm track;
+	RadioAudio encoder;
+	RadioSpeaker receiver;
+	RadioOutput privateOutput;
+	string file;
+	int openedTake, startedEpoch, latestLoad, cursor, sequence, reportedEpoch;
+	bool failed, ended, silent;
+	double nextPacketAt, reportEndAfter;
+
 	internal RadioGroup State { get; private set; }
-	internal bool Synced;
-	internal readonly List<Vector3> Points = new();
 	internal bool Loading { get; private set; }
 
-	RadioPcm track;
-	RadioAudio source;
-	RadioSpeaker receiver;
-	RadioOutput solo;
-	SoundHandle wave => solo?.Handle;
-	string file;
-	int take, epoch, request, cursor, sequence, reported;
-	bool failed, ended, silent;
-	double nextPacket, endedAt;
+	bool BelongsToThisPlayer => isPrivate || State.Slot == radio.Slot && radio.Sharing;
+	bool IsOpen => openedTake == State.Take;
 
-	internal RadioDeck( Radio owner, bool local )
+	internal RadioDeck( Radio radio, bool isPrivate )
 	{
-		this.owner = owner;
-		this.local = local;
+		this.radio = radio;
+		this.isPrivate = isPrivate;
 	}
-
-	bool Ours => local || State.Slot == owner.Slot && owner.Sharing;
 
 	internal void Apply( RadioGroup next )
 	{
-		var before = State;
-		State = next;
-		if ( before == null || before.Epoch != next.Epoch || before.Paused != next.Paused )
+		if ( State == null || State.Epoch != next.Epoch || State.Paused != next.Paused )
 		{
 			receiver?.Stop();
-			nextPacket = RealTime.NowDouble;
+			nextPacketAt = RealTime.NowDouble;
 		}
-		if ( epoch == next.Epoch ) return;
-		epoch = next.Epoch;
+		State = next;
+		if ( startedEpoch == next.Epoch ) return;
+		startedEpoch = next.Epoch;
 		sequence = 0;
-	}
-
-	void Unload()
-	{
-		request++;
-		take = 0;
-		file = null;
-		track = null;
-		source = null;
-		Loading = failed = ended = false;
-		solo?.Stop();
-		solo = null;
 	}
 
 	internal void Clear()
@@ -65,136 +51,161 @@ internal sealed class RadioDeck
 		State = null;
 	}
 
-	/// <summary>Open the chosen track, unless it is the one already in memory.</summary>
+	void Unload()
+	{
+		StopTrack();
+		openedTake = 0;
+		file = null;
+		track = null;
+	}
+
+	void StopTrack()
+	{
+		latestLoad++;
+		Loading = failed = ended = false;
+		encoder = null;
+		privateOutput?.Stop();
+		privateOutput = null;
+	}
+
 	void Open()
 	{
-		// While our own list is being replaced the host still names the old one. It catches up in a moment.
-		if ( !owner.Resolve( local, State, out var name ) ) return;
-		request++;
-		take = State.Take;
-		cursor = reported = 0;
-		failed = ended = Loading = false;
-		source = null;
-		solo?.Stop();
-		solo = null;
-		if ( name == file && track != null ) { Ready(); return; }
+		// While this player's own library is being replaced, the host still names the old one for a moment.
+		if ( radio.FileOrNull( isPrivate, State ) is not { } name ) return;
+		StopTrack();
+		openedTake = State.Take;
+		cursor = reportedEpoch = 0;
+		bool alreadyLoaded = name == file && track != null;
+		if ( alreadyLoaded )
+		{
+			StartTrack();
+			return;
+		}
 		track = null;
 		file = name;
 		Loading = true;
-		_ = Load( name, request );
+		_ = Load( name, latestLoad );
 	}
 
-	async Task Load( string name, int ticket )
+	async Task Load( string name, int load )
 	{
-		bool Active() => ticket == request && owner.IsValid() && State != null;
-		string error = "Couldn’t open that track.";
-		try
-		{
-			var audio = await RadioFiles.Load( Radio.MusicFolder, name, Active );
-			if ( !Active() || audio == null ) return;
-			error = audio.Error ?? (audio.Mono.Length < audio.Rate / 2 ? "That track is too short." : null);
-			if ( error == null )
-			{
-				track = audio;
-				Ready();
-			}
-		}
+		bool IsWanted() => load == latestLoad && radio.IsValid() && State != null;
+		RadioPcm loaded = null;
+		try { loaded = await RadioFiles.Load( Radio.MusicFolder, name, IsWanted ); }
 		catch ( Exception ) { }
-		finally
+		if ( !IsWanted() ) return;
+		Loading = false;
+		if ( ProblemWith( loaded ) is { } problem )
 		{
-			if ( Active() )
-			{
-				Loading = false;
-				if ( error != null )
-				{
-					file = null;
-					failed = true;
-					owner.Say( $"{error} {State.Title}" );
-				}
-				owner.Touch();
-			}
+			file = null;
+			failed = true;
+			radio.ShowMessage( $"{problem} {State.Title}" );
 		}
-	}
-
-	void Ready()
-	{
-		source = local ? null : new RadioAudio( track.Mono, track.Rate );
-		nextPacket = RealTime.NowDouble;
-	}
-
-	internal void Receive( int epoch, int number, byte[] frame )
-	{
-		if ( State == null || State.Epoch != epoch || State.Paused || silent ) return;
-		(receiver ??= new()).Accept( number, frame );
-	}
-
-	/// <summary>No points means that this player should not hear the group at all.</summary>
-	internal void Update( float gain )
-	{
-		if ( State == null ) return;
-		silent = Points.Count == 0 || gain <= 0;
-		if ( !Ours ) { if ( take != 0 ) Unload(); }
 		else
 		{
-			if ( take != State.Take ) Open();
-			bool ready = take == State.Take && track != null && !ended && !failed;
-			if ( ready && local && Points.Count > 0 ) PlayLocal( gain );
-			else if ( ready && !local && !State.Paused ) Broadcast();
-			// Tell the host once per epoch. It ignores reports that crossed with a new one.
-			if ( take == State.Take && (failed || ended && RealTime.NowDouble > endedAt + Drain) && reported != State.Epoch )
-			{
-				reported = State.Epoch;
-				owner.Report( local, State, failed );
-			}
+			track = loaded;
+			StartTrack();
 		}
-		if ( local || State.Paused ) return;
+		radio.MarkChanged();
+	}
+
+	static string ProblemWith( RadioPcm loaded )
+	{
+		if ( loaded == null ) return "Couldn’t open that track.";
+		if ( loaded.Error != null ) return loaded.Error;
+		return loaded.Mono.Length < loaded.Rate / 2 ? "That track is too short." : null;
+	}
+
+	void StartTrack()
+	{
+		encoder = isPrivate ? null : new RadioAudio( track.Mono, track.Rate );
+		nextPacketAt = RealTime.NowDouble;
+	}
+
+	internal void Receive( int epoch, int sequence, byte[] block )
+	{
+		if ( State == null || State.Epoch != epoch || State.Paused || silent ) return;
+		(receiver ??= new()).Accept( sequence, block );
+	}
+
+	internal void Update( List<Vector3> speakers, float gain )
+	{
+		if ( State == null ) return;
+		silent = speakers.Count == 0 || gain <= 0;
+		if ( BelongsToThisPlayer ) PlayTrack( speakers, gain );
+		else if ( openedTake != 0 ) Unload();
+		if ( isPrivate || State.Paused ) return;
 		if ( silent ) receiver?.Stop();
-		else receiver?.Update( Points, gain );
+		else receiver?.Update( speakers, gain );
+	}
+
+	void PlayTrack( List<Vector3> speakers, float gain )
+	{
+		if ( !IsOpen ) Open();
+		if ( !IsOpen ) return;
+		bool playable = track != null && !ended && !failed;
+		if ( playable && isPrivate && speakers.Count > 0 ) PlayPrivately( speakers, gain );
+		else if ( playable && !isPrivate && !State.Paused ) Broadcast();
+		ReportEndOncePerEpoch();
+	}
+
+	void ReportEndOncePerEpoch()
+	{
+		bool finished = failed || ended && RealTime.NowDouble > reportEndAfter;
+		if ( !finished || reportedEpoch == State.Epoch ) return;
+		reportedEpoch = State.Epoch;
+		radio.ReportEnd( isPrivate, State, failed );
 	}
 
 	void Broadcast()
 	{
 		double now = RealTime.NowDouble;
-		if ( nextPacket < now - .20 ) nextPacket = now;
-		while ( nextPacket <= now )
+		if ( nextPacketAt < now - MaxPacketDelaySeconds ) nextPacketAt = now;
+		while ( nextPacketAt <= now )
 		{
-			if ( source.Ended )
+			if ( encoder.Ended )
 			{
-				// Let the last blocks leave the speakers before the host moves on.
-				ended = true;
-				endedAt = now;
-				break;
+				End( now + SpeakerDrainSeconds );
+				return;
 			}
-			nextPacket += RadioAudio.Period;
-			var data = source.Next( !State.Multiple );
-			Receive( State.Epoch, ++sequence, data );
-			owner.Send( State.Id, State.Epoch, sequence, data );
+			nextPacketAt += RadioAudio.Period;
+			var block = encoder.Next( !State.Multiple );
+			Receive( State.Epoch, ++sequence, block );
+			radio.Send( State.Id, State.Epoch, sequence, block );
 		}
 	}
 
-	void PlayLocal( float gain )
+	void End( double reportAfter )
 	{
-		solo ??= new RadioOutput( track.Rate );
-		solo.Match( Points.Count );
-		if ( solo.Closed && !State.Paused && (!wave.IsValid() || wave.IsStopped || !wave.IsPlaying) )
+		ended = true;
+		reportEndAfter = reportAfter;
+	}
+
+	void PlayPrivately( List<Vector3> speakers, float gain )
+	{
+		privateOutput ??= new RadioOutput( track.Rate );
+		privateOutput.MatchSpeakerCount( speakers.Count );
+		if ( privateOutput.Closed && !State.Paused && !privateOutput.IsPlaying )
 		{
-			ended = true;
-			endedAt = 0;
+			End( ReportAtOnce );
 			return;
 		}
-		for ( int writes = 0; !solo.Closed && writes < 12; ++writes )
+		QueueSamples();
+		if ( !privateOutput.TryPlayAt( speakers, gain, State.Paused ) ) radio.StopUnavailableSpeaker( State );
+	}
+
+	void QueueSamples()
+	{
+		for ( int writes = 0; !privateOutput.Closed && writes < MaxWritesPerUpdate; writes++ )
 		{
-			int needed = Math.Max( 2048, track.Rate / 6 ) - solo.Stream.QueuedSampleCount;
-			int count = Math.Min( Math.Min( solo.Stream.MaxWriteSampleCount, needed ), track.Mono.Length - cursor );
-			if ( count <= 0 ) break;
-			solo.Write( track.Mono.AsSpan( cursor, count ) );
+			int missing = Math.Max( MinQueuedSamples, track.Rate / QueuesPerSecond ) - privateOutput.Stream.QueuedSampleCount;
+			int count = Math.Min( Math.Min( privateOutput.Stream.MaxWriteSampleCount, missing ), track.Mono.Length - cursor );
+			if ( count <= 0 ) return;
+			privateOutput.Write( track.Mono.AsSpan( cursor, count ) );
 			cursor += count;
-			if ( cursor == track.Mono.Length )
-			{
-				if ( !State.Multiple ) cursor = 0;
-				else solo.Finish();
-			}
+			if ( cursor < track.Mono.Length ) continue;
+			if ( State.Multiple ) privateOutput.Finish();
+			else cursor = 0;
 		}
-		if ( !solo.Place( Points, gain, State.Paused ) ) owner.Silence( State );
 	}
 }

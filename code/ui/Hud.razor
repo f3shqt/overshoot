@@ -5,17 +5,15 @@
 @namespace Overshoot
 @inherits PanelComponent
 
-@* How fast am I, and what is in my hand? Overhead has its own bar and answers its own question. *@
-
 <root>
-	@if ( Shown )
+	@if ( IsShown )
 	{
 		bool overhead = BuildView.Overhead, music = Radio.Current?.PanelOpen == true;
 		@if ( !overhead )
 		{
 			<NameTags />
 		}
-		@if ( S.Control && !overhead )
+		@if ( Session.Control && !overhead )
 		{
 			<SpeedReadout />
 			<div class="dot"></div>
@@ -28,11 +26,11 @@
 		{
 			<OverheadBar />
 		}
-		@if ( S.Hint.Length > 0 )
+		@if ( Session.Hint.Length > 0 )
 		{
-			<label class="hint @(overhead ? "high" : "")">@S.Hint</label>
+			<label class="hint @(overhead ? "high" : "")">@Session.Hint</label>
 		}
-		<label class="notice @(News ? "" : "gone")">@S.Notice</label>
+		<label class="notice @(NoticeVisible ? "" : "gone")">@Session.Notice</label>
 		<Palette />
 		<BoomboxPanel />
 	}
@@ -40,14 +38,15 @@
 
 @code
 {
-	Session S => Session.Current;
-	bool Shown => S.IsValid() && S.Playing && S.Local.IsValid();
-	bool News => S.Notice.Length > 0 && S.NoticeAge < 3.5f;
+	const float NoticeSeconds = 3.5f;
+
+	Session Session => Session.Current;
+	bool IsShown => Session.IsValid() && Session.Playing && Session.Local.IsValid();
+	bool NoticeVisible => Session.Notice.Length > 0 && Session.NoticeAge < NoticeSeconds;
 
 	protected override int BuildHash()
 	{
-		if ( !Shown ) return 0;
-		// The speed number and the name labels keep themselves up to date.
-		return HashCode.Combine( S.Control, BuildView.Overhead, Radio.Current?.PanelOpen, S.Notice, News, S.Hint );
+		if ( !IsShown ) return 0;
+		return HashCode.Combine( Session.Control, BuildView.Overhead, Radio.Current?.PanelOpen, Session.Notice, NoticeVisible, Session.Hint );
 	}
 }

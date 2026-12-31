@@ -1,4 +1,3 @@
-@* Which part? *@
 @using System
 @using System.Linq
 @using Sandbox
@@ -9,7 +8,7 @@
 <root class="@(Open ? "open" : "")">
 	@if ( Open )
 	{
-		var shown = BuildItem.Find( drag ?? hover );
+		var shown = BuildItem.Find( draggedKey ?? hoveredKey );
 		<div class="sheet">
 			<label class="title">Parts</label>
 			<div class="groups">
@@ -18,11 +17,11 @@
 					<div class="group">
 						<label class="kind">@name</label>
 						<div class="cells">
-							@foreach ( var item in BuildItem.All.Where( i => i.Group == name ) )
+							@foreach ( var item in BuildItem.All.Where( offered => offered.Group == name ) )
 							{
 								var key = item.Key;
-								<div id="@($"item-{key}")" class="cell @(drag == key ? "lifting" : B.HeldItem == key ? "held" : "")"
-									onmouseover=@( () => Hover( key, -1 ) ) onmouseout=@( () => Leave( key, -1 ) )>
+								<div id="@(ItemId( key ))" class="cell @(draggedKey == key ? "lifting" : builder.HeldItem == key ? "held" : "")"
+									onmouseover=@( () => Hover( key, NoSlot ) ) onmouseout=@( () => Leave( key, NoSlot ) )>
 									<img src="@item.Image" />
 									<label class="name">@item.Name</label>
 								</div>
@@ -35,13 +34,13 @@
 				<label class="name">@(shown?.Name ?? "")</label>
 				<label>@(shown?.Fact ?? "")</label>
 			</div>
-			<div class="belt" @ref="belt">
-				@for ( int i = 0; i < Builder.Slots; i++ )
+			<div class="belt">
+				@for ( int i = 0; i < HotbarSlots.Count; i++ )
 				{
 					int slot = i;
-					var key = B.Hotbar[slot];
+					var key = builder.Hotbar[slot];
 					var item = BuildItem.Find( key );
-					<div id="@($"belt-{slot}")" class="slot @(drag != null ? slot == over ? "landing" : "target" : B.SlotActive && B.Slot == slot ? "active" : "") @(item == null ? "empty" : "")"
+					<div id="@(SlotId( slot ))" class="slot @(draggedKey != null ? slot == hoveredSlot ? "landing" : "target" : builder.HoldsLastSlot && builder.LastSlot == slot ? "active" : "") @(item == null ? "empty" : "")"
 						onmouseover=@( () => Hover( key, slot ) ) onmouseout=@( () => Leave( key, slot ) )>
 						@if ( item != null )
 						{
@@ -52,78 +51,96 @@
 				}
 			</div>
 		</div>
-		@if ( drag != null && moved )
+		@if ( draggedKey != null && dragHasMoved )
 		{
-			<div class="ghost" @ref="ghost"><img src="@(BuildItem.Find( drag )?.Image)" /></div>
+			<div class="ghost" @ref="ghost"><img src="@(BuildItem.Find( draggedKey )?.Image)" /></div>
 		}
 	}
 </root>
 
 @code
 {
-	Builder B => Builder.Current;
-	bool Open => B.IsValid() && B.PaletteOpen;
-	Panel ghost, belt;
-	/// <summary>The item under the pointer, the one being dragged, the slot it came from and the slot under it.</summary>
-	string hover, drag;
-	int from = -1, over = -1;
-	bool moved;
-	Vector2 pressed;
+	const int NoSlot = -1;
+	const string ItemIdPrefix = "item-", SlotIdPrefix = "belt-";
+	const float MinDragDistance = 8;
+	static readonly Vector2 GhostHalfSize = new( 48, 36 );
+
+	Builder builder => Builder.Current;
+	bool Open => builder.IsValid() && builder.PaletteOpen;
+	Panel ghost;
+	string hoveredKey, draggedKey;
+	int dragStartSlot = NoSlot, hoveredSlot = NoSlot;
+	bool dragHasMoved;
+	Vector2 pressPosition;
+
+	static string ItemId( string key ) => ItemIdPrefix + key;
+	static string SlotId( int slot ) => SlotIdPrefix + slot;
+
+	static string AfterPrefix( string id, string prefix ) => id?.StartsWith( prefix ) == true ? id[prefix.Length..] : null;
+	static int SlotOf( string id ) => int.TryParse( AfterPrefix( id, SlotIdPrefix ), out int slot ) && slot is >= 0 and < HotbarSlots.Count ? slot : NoSlot;
 
 	void Hover( string key, int slot )
 	{
-		hover = string.IsNullOrEmpty( key ) ? null : key;
-		over = slot;
+		hoveredKey = string.IsNullOrEmpty( key ) ? null : key;
+		hoveredSlot = slot;
 	}
 
 	void Leave( string key, int slot )
 	{
-		if ( over == slot && (hover ?? "") == (key ?? "") ) Hover( null, -1 );
+		if ( hoveredSlot == slot && (hoveredKey ?? "") == (key ?? "") ) Hover( null, NoSlot );
 	}
-
-	static int SlotOf( string id ) => id?.StartsWith( "belt-" ) == true && int.TryParse( id[5..], out int i ) && (uint)i < Builder.Slots ? i : -1;
 
 	protected override void OnMouseDown( MousePanelEvent e )
 	{
 		base.OnMouseDown( e );
 		if ( !Open ) return;
-		var id = e.Target?.Id;
-		int slot = SlotOf( id );
+		// Read the pressed panel itself. A quick press can arrive before its hover does.
+		var pressedId = e.Target?.Id;
+		int slot = SlotOf( pressedId );
 		if ( e.Button == "mouseright" )
 		{
-			if ( slot >= 0 ) B.Assign( slot, "" );
-			drag = null;
-			return;
+			if ( slot != NoSlot ) builder.Assign( slot, "" );
+			draggedKey = null;
 		}
-		if ( e.Button != "mouseleft" ) return;
-		if ( e.Target == this ) { B.ClosePalette(); return; }
-		// Read the pressed panel itself. A quick press can arrive before its hover does.
-		string key = slot >= 0 ? B.Hotbar[slot] : id?.StartsWith( "item-" ) == true ? id[5..] : null;
-		drag = BuildItem.Find( key ) != null ? key : null;
-		from = slot;
-		moved = false;
-		pressed = MousePosition;
+		else if ( e.Button == "mouseleft" && e.Target == this ) builder.ClosePalette();
+		else if ( e.Button == "mouseleft" ) StartDrag( slot != NoSlot ? builder.Hotbar[slot] : AfterPrefix( pressedId, ItemIdPrefix ), slot );
+	}
+
+	void StartDrag( string key, int slot )
+	{
+		draggedKey = BuildItem.Find( key )?.Key;
+		dragStartSlot = slot;
+		dragHasMoved = false;
+		pressPosition = MousePosition;
+	}
+
+	void StopDrag()
+	{
+		draggedKey = null;
+		dragStartSlot = NoSlot;
+		dragHasMoved = false;
 	}
 
 	protected override void OnMouseUp( MousePanelEvent e )
 	{
 		base.OnMouseUp( e );
-		if ( !Open || e.Button != "mouseleft" || drag == null ) return;
-		var key = drag;
-		int start = from, target = SlotOf( e.Target?.Id );
+		if ( !Open || e.Button != "mouseleft" || draggedKey == null ) return;
+		var key = draggedKey;
+		int start = dragStartSlot, target = SlotOf( e.Target?.Id );
 		// The release is captured by the panel where the drag began, so hover knows better where it ended.
-		if ( target < 0 || target == start ) target = over;
-		bool dragged = moved;
-		drag = null;
-		from = -1;
-		moved = false;
-		if ( !dragged ) { B.Take( key ); return; }
-		if ( target < 0 )
-		{
-			if ( start >= 0 ) B.Assign( start, "" );
-		}
-		else if ( start >= 0 ) B.Swap( start, target );
-		else B.Assign( target, key );
+		if ( target == NoSlot || target == start ) target = hoveredSlot;
+		bool wasClick = !dragHasMoved;
+		StopDrag();
+		if ( wasClick ) builder.Take( key );
+		else DropItem( key, start, target );
+	}
+
+	void DropItem( string key, int start, int target )
+	{
+		bool fromSlot = start != NoSlot, ontoSlot = target != NoSlot;
+		if ( fromSlot && ontoSlot ) builder.Swap( start, target );
+		else if ( ontoSlot ) builder.Assign( target, key );
+		else if ( fromSlot ) builder.Assign( start, "" );
 	}
 
 	public override void Tick()
@@ -131,25 +148,26 @@
 		base.Tick();
 		if ( !Open )
 		{
-			hover = drag = null;
-			from = over = -1;
-			moved = false;
+			StopDrag();
+			Hover( null, NoSlot );
 			return;
 		}
-		if ( drag == null ) return;
-		if ( !moved && (MousePosition - pressed).Length * ScaleFromScreen > 8 ) moved = true;
-		if ( !ghost.IsValid() ) return;
+		if ( draggedKey == null ) return;
+		dragHasMoved |= (MousePosition - pressPosition).Length * ScaleFromScreen > MinDragDistance;
+		if ( ghost.IsValid() ) MoveGhostToMouse();
+	}
+
+	void MoveGhostToMouse()
+	{
 		// Pointer positions are in screen pixels and styles are not.
 		var mouse = MousePosition * ScaleFromScreen;
-		ghost.Style.Left = mouse.x - 48;
-		ghost.Style.Top = mouse.y - 36;
+		ghost.Style.Left = mouse.x - GhostHalfSize.x;
+		ghost.Style.Top = mouse.y - GhostHalfSize.y;
 	}
 
 	protected override int BuildHash()
 	{
 		if ( !Open ) return 0;
-		int items = 0;
-		foreach ( var key in B.Hotbar ) items = HashCode.Combine( items, key );
-		return HashCode.Combine( items, hover, drag, over, moved, B.Slot, B.HeldItem, true );
+		return HashCode.Combine( builder.HotbarHash, hoveredKey, draggedKey, hoveredSlot, dragHasMoved, builder.LastSlot, builder.HeldItem, true );
 	}
 }

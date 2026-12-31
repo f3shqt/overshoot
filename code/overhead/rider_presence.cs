@@ -1,35 +1,27 @@
 namespace Overshoot;
 
-/// <summary>On every networked rider. Shares where this player looks and what they are about to build. The owner
-/// writes it, everyone else draws it with a <see cref="PresenceView"/>.</summary>
 public sealed class RiderPresence : Component
 {
-	const float LookReach = 5000;
-	static readonly Color[] Colours =
-	{
-		new Color32( 255, 183, 54, 255 ), new Color32( 61, 228, 255, 255 ), new Color32( 171, 237, 75, 255 ), new Color32( 255, 106, 153, 255 )
-	};
-
-	/// <summary>The same colours as the patches on the suits.</summary>
-	public static Color ColourOf( int slot ) => Colours[(slot % 4 + 4) % 4];
+	const float LookReachOnFoot = 5000;
+	const float SharingInterval = .04f, GreetingDelay = .5f;
+	const float MaxMessagesPerSecond = 30, MaxMessageBurst = 40;
+	const float NoticeableMove = 1;
 
 	public PresenceState State { get; private set; } = PresenceState.Nothing;
 	public Rider Rider => rider.IsValid() ? rider : rider = GetComponent<Rider>();
-	public Color Colour => ColourOf( Rider.IsValid() ? Rider.Slot : 0 );
-	/// <summary>Seconds since their view last changed.</summary>
-	public float Still => sinceMoved;
-	/// <summary>A few words for the friends list, or empty.</summary>
+	public Color Colour => SlotPaint.Of( Rider.IsValid() ? Rider.Slot : 0 );
+	public float SecondsSinceMoved => sinceMoved;
 	public string Doing => State.Doing;
+	public string ShortName => PlayerNames.Shorten( Rider.DisplayName );
 
 	readonly PresencePace pace = new();
-	// Twelve a second is what an honest sender uses.
-	readonly Allowance incoming = new( 30, 40 );
-	readonly HashSet<RiderPresence> known = new();
+	readonly Allowance incoming = new( MaxMessagesPerSecond, MaxMessageBurst );
+	readonly HashSet<RiderPresence> greeted = new();
 	Rider rider;
 	PresenceView view;
 	RealTimeSince sinceMoved;
-	RealTimeUntil nextLook, greet;
-	bool greeting, heard;
+	RealTimeUntil nextSharing, greetingDue;
+	bool greetingPending, hasReceived;
 	ushort sequence;
 
 	protected override void OnUpdate()
@@ -40,8 +32,8 @@ public sealed class RiderPresence : Component
 			if ( !view.IsValid() ) view = PresenceView.Attach( this );
 			return;
 		}
-		if ( !nextLook ) return;
-		nextLook = .04f;
+		if ( !nextSharing ) return;
+		nextSharing = SharingInterval;
 		Share();
 	}
 
@@ -50,67 +42,102 @@ public sealed class RiderPresence : Component
 		if ( view.IsValid() ) view.GameObject.Destroy();
 	}
 
-	// ---- the owner's side
-
 	void Share()
 	{
-		var others = Scene.GetAll<RiderPresence>().Where( p => p != this ).ToArray();
-		// Alone, nothing is worked out and nothing is sent.
-		if ( others.Length == 0 || !Networking.IsActive ) { known.Clear(); return; }
-		known.IntersectWith( others );
-		foreach ( var other in others )
-			if ( known.Add( other ) ) { greeting = true; greet = .5f; }
-		if ( greeting && greet ) { greeting = false; pace.Again(); }
+		var others = Scene.GetAll<RiderPresence>().Where( other => other != this ).ToArray();
+		if ( others.Length == 0 || !Networking.IsActive )
+		{
+			greeted.Clear();
+			return;
+		}
+		GreetNewcomers( others );
 
-		State = Look( others.Any( o => o.State.Overhead ) );
-		var body = State.Encode();
-		var send = pace.Next( body, RealTime.NowDouble );
+		bool watchedFromAbove = others.Any( other => other.State.Overhead );
+		State = HasSomethingToShow( watchedFromAbove ) ? Observe( Session.Current, Builder.Current ) : PresenceState.Nothing;
+		var message = PresenceCodec.Encode( State );
+		var send = pace.Next( message, RealTime.NowDouble );
 		if ( send == PresenceSend.None ) return;
 		sequence++;
-		if ( send == PresenceSend.Motion ) Motion( sequence, body );
-		else Final( sequence, body );
+		if ( send == PresenceSend.Motion ) Motion( sequence, message );
+		else Final( sequence, message );
 	}
 
-	/// <summary>What is true right now. On foot with empty hands there is only something to tell when a friend is looking from above.</summary>
-	PresenceState Look( bool watched )
+	void GreetNewcomers( RiderPresence[] others )
+	{
+		greeted.IntersectWith( others );
+		foreach ( var other in others )
+			if ( greeted.Add( other ) )
+			{
+				greetingPending = true;
+				greetingDue = GreetingDelay;
+			}
+		if ( !greetingPending || !greetingDue ) return;
+		greetingPending = false;
+		pace.RepeatFinal();
+	}
+
+	static bool HasSomethingToShow( bool watchedFromAbove )
 	{
 		var session = Session.Current;
 		var builder = Builder.Current;
-		if ( !session.IsValid() || session.Course == null || !session.Playing || !session.Camera.IsValid() || !builder.IsValid() ) return PresenceState.Nothing;
-		bool overhead = BuildView.Overhead;
-		if ( !overhead && !builder.Building && !watched ) return PresenceState.Nothing;
+		bool ready = session.IsValid() && session.Course != null && session.Playing && session.Camera.IsValid() && builder.IsValid();
+		return ready && (BuildView.Overhead || builder.Building || watchedFromAbove);
+	}
 
-		var ray = BuildView.Aim( session.Camera );
-		float reach = overhead ? BuildView.Reach : LookReach;
-		var aim = overhead && builder.WorkHeight is float level
-			? Aiming.OnPlane( session.Course, ray.Position, ray.Forward, reach, level )
-			: Aiming.Cast( session.Course, ray.Position, ray.Forward, reach );
-		var (parts, bulk, count) = PresenceState.Pack( builder.PreviewPieces );
-		var angles = session.Camera.WorldRotation.Angles();
-		byte hand = builder.InHand is PieceKind kind ? (byte)(kind + 1) : builder.Tool is GroundTool tool ? (byte)(PresenceState.Brush + (int)tool)
-			: builder.EditTool ? PresenceState.Select : PresenceState.Empty;
+	static PresenceState Observe( Session session, Builder builder )
+	{
+		var aim = AimOf( session, builder );
 		return new()
 		{
-			Overhead = overhead, Eye = session.Camera.WorldPosition, Yaw = angles.yaw, Pitch = angles.pitch, Look = aim.Hit ? aim.Point : null,
-			Hand = hand, Parts = parts, Bulk = bulk, Count = count, Held = builder.Held.Take( PresenceState.MaxParts ).ToArray(),
-			Ring = builder.BrushCentre, Radius = builder.BrushRadius ?? 0
+			Camera = BuildView.Overhead ? PoseOf( session.Camera ) : null,
+			LookPoint = aim.Hit ? aim.Point : null,
+			Hand = HandOf( builder ),
+			Preview = PartsPreview.Of( builder.PreviewPieces ),
+			HeldIds = builder.Held.Take( PresenceState.MaxParts ).ToArray(),
+			Brush = builder.BrushCentre is Vector3 centre ? new BrushRing( centre, builder.BrushRadius ?? 0 ) : null
 		};
 	}
 
-	// ---- the friends' side
+	static Aim AimOf( Session session, Builder builder )
+	{
+		var ray = BuildView.Aim( session.Camera );
+		float reach = BuildView.Overhead ? BuildView.Reach : LookReachOnFoot;
+		return BuildView.Overhead && builder.WorkHeight is float level
+			? Aiming.OnPlane( session.Course, ray.Position, ray.Forward, reach, level )
+			: Aiming.Cast( session.Course, ray.Position, ray.Forward, reach );
+	}
+
+	static OverheadPose PoseOf( CameraComponent camera )
+	{
+		var angles = camera.WorldRotation.Angles();
+		return new( camera.WorldPosition, angles.yaw, angles.pitch );
+	}
+
+	static HandCode HandOf( Builder builder )
+	{
+		if ( builder.InHand is PieceKind kind ) return HandCode.Of( kind );
+		if ( builder.Tool is GroundTool tool ) return HandCode.Of( tool );
+		return builder.EditTool ? HandCode.Selecting : HandCode.Empty;
+	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly | NetFlags.Unreliable )] void Motion( ushort number, byte[] data ) => Receive( number, data );
 	[Rpc.Broadcast( NetFlags.OwnerOnly )] void Final( ushort number, byte[] data ) => Receive( number, data );
 
 	void Receive( ushort number, byte[] data )
 	{
-		if ( !IsProxy || heard && !PresencePace.Newer( number, sequence ) || !incoming.Take( RealTime.NowDouble ) ) return;
-		if ( PresenceState.Decode( data ) is not { } next ) return;
-		heard = true;
+		bool late = hasReceived && !PresencePace.IsNewer( number, sequence );
+		if ( !IsProxy || late || !incoming.Take( RealTime.NowDouble ) ) return;
+		if ( PresenceCodec.DecodeOrNull( data ) is not { } next ) return;
+		hasReceived = true;
 		sequence = number;
-		bool moved = next.Look is Vector3 a != State.Look is Vector3 b || next.Look is Vector3 c && State.Look is Vector3 d && (c - d).Length > 1
-			|| next.Overhead != State.Overhead || (next.Eye - State.Eye).Length > 1 || next.Hand != State.Hand || next.Count != State.Count;
-		if ( moved ) sinceMoved = 0;
+		if ( HasMoved( State, next ) ) sinceMoved = 0;
 		State = next;
 	}
+
+	static bool HasMoved( PresenceState from, PresenceState to ) =>
+		HasMoved( from.LookPoint, to.LookPoint ) || HasMoved( from.Camera?.Eye, to.Camera?.Eye )
+		|| from.Hand != to.Hand || from.Preview.Count != to.Preview.Count;
+
+	static bool HasMoved( Vector3? from, Vector3? to ) =>
+		from is Vector3 start && to is Vector3 end ? (end - start).Length > NoticeableMove : from.HasValue != to.HasValue;
 }

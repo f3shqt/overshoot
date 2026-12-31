@@ -1,172 +1,155 @@
 namespace Overshoot;
 
-/// <summary>One flat face of a part's hull, in the part's local space.</summary>
-public sealed class Face
+/// <summary>What a ray rests on. PieceId is 0 and Face is null on the ground and on the overhead work plane.</summary>
+public readonly record struct Aim( bool Hit, Vector3 Point, Vector3 Normal, int PieceId, HullFace Face, float Distance, Vector3 Eye )
 {
-	public Vector3 Normal { get; init; }
-	public float Offset { get; init; }
-	public Vector3[] Points { get; init; }
+	public bool OnWorkPlane { get; init; }
 
-	/// <summary>Extent of the face along one of its own axes.</summary>
-	public (float Low, float High) Span( Vector3 axis )
-	{
-		float low = float.MaxValue, high = float.MinValue;
-		foreach ( var p in Points )
-		{
-			float d = Vector3.Dot( p, axis );
-			low = MathF.Min( low, d );
-			high = MathF.Max( high, d );
-		}
-		return (low, high);
-	}
+	public static Aim OnGround( Vector3 point, Vector3 normal, Vector3 eye, float distance = 0 ) => new( true, point, normal, 0, null, distance, eye );
 }
 
-/// <summary>What the crosshair rests on. Piece is 0 on the ground. Face is null on the ground.</summary>
-public readonly record struct Aim( bool Hit, Vector3 Point, Vector3 Normal, int Piece, Face Face, float Distance, Vector3 Eye )
-{
-	/// <summary>The point is on the overhead working plane, not on the ground.</summary>
-	public bool Air { get; init; }
-
-	public static Aim OnGround( Vector3 point, Vector3 normal, Vector3 eye = default ) => new( true, point, normal, 0, null, 0, eye );
-}
-
-/// <summary>Exact rays against the records and the height field. Normals are the true faces, never a
-/// smoothed or rounded collider, and nothing here touches the scene.</summary>
 public static class Aiming
 {
-	const float Lowest = Ground.MinHeight - 900;
-	static readonly Dictionary<PieceKind, Face[][]> shapes = new();
+	const float DeepestAim = Ground.MinHeight - 900;
+	const float MinDescent = .01f, MinWorkPlaneSlope = .001f, MinApproachSpeed = 1e-6f;
+	const float PieceSearchStride = 400, PieceSearchMargin = 1;
+	const float GroundSearchStride = 20;
+	const int CrossingRefinements = 14;
+	const float InsideSearchRadius = .5f, MinInsideDepth = .1f;
 
-	public static Face[][] Shape( PieceKind kind )
-	{
-		if ( shapes.TryGetValue( kind, out var found ) ) return found;
-		return shapes[kind] = PieceInfo.Of( kind ).Hulls.Select( Faces ).ToArray();
-	}
-
-	static Face[] Faces( Vector3[] p )
-	{
-		var faces = new List<Face>();
-		for ( int i = 0; i < p.Length; i++ )
-			for ( int j = i + 1; j < p.Length; j++ )
-				for ( int k = j + 1; k < p.Length; k++ )
-				{
-					var n = Vector3.Cross( p[j] - p[i], p[k] - p[i] );
-					if ( n.LengthSquared < 1e-4f ) continue;
-					n = n.Normal;
-					float d = Vector3.Dot( n, p[i] );
-					bool above = p.Any( q => Vector3.Dot( n, q ) - d > .02f ), below = p.Any( q => Vector3.Dot( n, q ) - d < -.02f );
-					if ( above && below ) continue;
-					if ( above ) { n = -n; d = -d; }
-					if ( faces.Any( f => Vector3.Dot( f.Normal, n ) > .9999f ) ) continue;
-					faces.Add( new Face { Normal = n, Offset = d, Points = p.Where( q => MathF.Abs( Vector3.Dot( n, q ) - d ) < .03f ).ToArray() } );
-				}
-		return faces.ToArray();
-	}
-
-	/// <summary>The nearest hull entered from outside. A ray that starts inside a hull passes through it.</summary>
-	static bool Enter( Piece piece, Vector3 from, Vector3 look, ref float nearest, out Face face )
-	{
-		face = null;
-		var turn = piece.Rotation.Inverse;
-		var a = turn * (from - piece.Position);
-		var d = turn * look;
-		foreach ( var hull in Shape( piece.Kind ) )
-		{
-			float start = float.MinValue, end = float.MaxValue;
-			Face first = null;
-			foreach ( var f in hull )
-			{
-				float gap = Vector3.Dot( f.Normal, a ) - f.Offset, speed = Vector3.Dot( f.Normal, d );
-				if ( MathF.Abs( speed ) < 1e-6f )
-				{
-					if ( gap <= 0 ) continue;
-					start = float.MaxValue;
-					break;
-				}
-				float t = -gap / speed;
-				if ( speed > 0 ) end = MathF.Min( end, t );
-				else if ( t > start ) { start = t; first = f; }
-			}
-			if ( start > end || start < 0 || start >= nearest || first == null ) continue;
-			nearest = start;
-			face = first;
-		}
-		return face != null;
-	}
+	readonly record struct HullEntry( float Distance, HullFace Face );
+	readonly record struct PieceHit( Piece Piece, HullEntry Entry );
 
 	public static Aim Cast( Course course, Vector3 from, Vector3 look, float reach, Func<Piece, bool> filter = null )
 	{
 		look = look.Normal;
-		// From high above, most of the ray is empty sky. Stop just under the deepest ground.
-		if ( look.z < -.01f ) reach = MathF.Min( reach, MathF.Max( 0, (from.z - Lowest) / -look.z ) );
-		float nearest = reach;
-		Piece hit = default;
-		Face face = null;
-		const float Leg = 400;
-		for ( float t = 0; t < reach && t < nearest; t += Leg )
+		reach = ReachDownToDeepestAim( from, look, reach );
+		var pieceHit = FindPiece( course, from, look, reach, filter );
+		if ( FindGround( course.Ground, from, look, pieceHit?.Entry.Distance ?? reach ) is float groundDistance )
 		{
-			var a = from + look * t;
-			var b = from + look * MathF.Min( reach, t + Leg );
-			foreach ( var piece in course.Near( new BBox( Vector3.Min( a, b ) - 1, Vector3.Max( a, b ) + 1 ) ) )
-				if ( (filter == null || filter( piece )) && Enter( piece, from, look, ref nearest, out var f ) )
-				{
-					hit = piece;
-					face = f;
-				}
+			var ground = from + look * groundDistance;
+			ground.z = course.Ground.Sample( ground.x, ground.y, out var normal );
+			return Aim.OnGround( ground, normal, from, groundDistance );
 		}
-		bool ground = Land( course.Ground, from, look, ref nearest );
-		if ( !ground && face == null ) return default;
-		var point = from + look * nearest;
-		if ( !ground ) return new Aim( true, point, hit.Rotation * face.Normal, hit.Id, face, nearest, from );
-		point.z = course.Ground.Sample( point.x, point.y, out var normal );
-		return new Aim( true, point, normal, 0, null, nearest, from );
+		if ( pieceHit is not PieceHit hit ) return default;
+		var (distance, face) = hit.Entry;
+		return new Aim( true, from + look * distance, hit.Piece.Rotation * face.Normal, hit.Piece.Id, face, distance, from );
 	}
 
-	/// <summary>The working plane, unless a part is in front of it. Falls back to the ground when the plane is out of sight.</summary>
 	public static Aim OnPlane( Course course, Vector3 from, Vector3 look, float reach, float height, Func<Piece, bool> filter = null )
 	{
 		look = look.Normal;
 		var aim = Cast( course, from, look, reach, filter );
-		float t = MathF.Abs( look.z ) < .001f ? -1 : (height - from.z) / look.z;
-		if ( t <= 0 || t > reach || aim.Piece != 0 && aim.Distance <= t ) return aim;
-		return new Aim( true, (from + look * t).WithZ( height ), Vector3.Up, 0, null, t, from ) { Air = true };
+		if ( MathF.Abs( look.z ) < MinWorkPlaneSlope ) return aim;
+		float planeDistance = (height - from.z) / look.z;
+		bool planeInReach = planeDistance > 0 && planeDistance <= reach;
+		bool pieceInFront = aim.PieceId != 0 && aim.Distance <= planeDistance;
+		if ( !planeInReach || pieceInFront ) return aim;
+		return Aim.OnGround( (from + look * planeDistance).WithZ( height ), Vector3.Up, from, planeDistance ) with { OnWorkPlane = true };
 	}
 
-	/// <summary>First downward crossing of solid ground. Undersides of islands do not count.</summary>
-	static bool Land( Ground ground, Vector3 from, Vector3 look, ref float nearest )
+	public static bool IsInsidePiece( Course course, Vector3 point, Func<Piece, bool> filter )
 	{
-		const float Stride = 20;
-		float Gap( float t ) { var p = from + look * t; return p.z - ground.HeightAt( p ); }
-		float before = look.z < -.01f ? Math.Clamp( (from.z - Ground.MaxHeight - 1) / -look.z, 0, nearest ) : 0;
-		float last = Gap( before );
-		for ( float t = MathF.Min( before + Stride, nearest ); ; t = MathF.Min( t + Stride, nearest ) )
+		foreach ( var piece in course.Near( point, InsideSearchRadius ) )
 		{
-			float now = Gap( t );
-			if ( last >= 0 && now < 0 )
-			{
-				float a = before, b = t;
-				for ( int i = 0; i < 14; i++ )
-				{
-					float m = (a + b) / 2;
-					if ( Gap( m ) >= 0 ) a = m;
-					else b = m;
-				}
-				if ( ground.Solid( from + look * b ) ) { nearest = a; return true; }
-			}
-			if ( t >= nearest ) return false;
-			last = now;
-			before = t;
-		}
-	}
-
-	public static bool Inside( Course course, Vector3 point, Func<Piece, bool> filter = null )
-	{
-		foreach ( var piece in course.Near( point, .5f ) )
-		{
-			if ( filter != null && !filter( piece ) ) continue;
-			var p = piece.Rotation.Inverse * (point - piece.Position);
-			if ( Shape( piece.Kind ).Any( hull => hull.All( f => Vector3.Dot( f.Normal, p ) < f.Offset - .1f ) ) ) return true;
+			if ( !filter( piece ) ) continue;
+			var local = piece.Rotation.Inverse * (point - piece.Position);
+			if ( HullFace.ByHull( piece.Kind ).Any( hull => hull.All( face => Vector3.Dot( face.Normal, local ) < face.Offset - MinInsideDepth ) ) ) return true;
 		}
 		return false;
+	}
+
+	static float ReachDownToDeepestAim( Vector3 from, Vector3 look, float reach ) =>
+		look.z < -MinDescent ? MathF.Min( reach, MathF.Max( 0, (from.z - DeepestAim) / -look.z ) ) : reach;
+
+	static PieceHit? FindPiece( Course course, Vector3 from, Vector3 look, float reach, Func<Piece, bool> filter )
+	{
+		PieceHit? nearest = null;
+		float nearestDistance = reach;
+		for ( float searched = 0; searched < reach && searched < nearestDistance; searched += PieceSearchStride )
+		{
+			var start = from + look * searched;
+			var end = from + look * MathF.Min( reach, searched + PieceSearchStride );
+			var area = new BBox( Vector3.Min( start, end ) - PieceSearchMargin, Vector3.Max( start, end ) + PieceSearchMargin );
+			foreach ( var piece in course.Near( area ) )
+			{
+				if ( filter != null && !filter( piece ) ) continue;
+				if ( EnterPiece( piece, from, look, nearestDistance ) is not HullEntry entry ) continue;
+				nearest = new( piece, entry );
+				nearestDistance = entry.Distance;
+			}
+		}
+		return nearest;
+	}
+
+	static HullEntry? EnterPiece( Piece piece, Vector3 from, Vector3 look, float reach )
+	{
+		var toLocal = piece.Rotation.Inverse;
+		var localFrom = toLocal * (from - piece.Position);
+		var localLook = toLocal * look;
+		HullEntry? nearest = null;
+		foreach ( var hull in HullFace.ByHull( piece.Kind ) )
+			if ( EnterHullFromOutside( hull, localFrom, localLook ) is HullEntry entry && entry.Distance < (nearest?.Distance ?? reach) ) nearest = entry;
+		return nearest;
+	}
+
+	static HullEntry? EnterHullFromOutside( HullFace[] hull, Vector3 from, Vector3 look )
+	{
+		float entry = float.MinValue, exit = float.MaxValue;
+		HullFace entryFace = null;
+		foreach ( var face in hull )
+		{
+			float gap = Vector3.Dot( face.Normal, from ) - face.Offset, separationSpeed = Vector3.Dot( face.Normal, look );
+			if ( MathF.Abs( separationSpeed ) < MinApproachSpeed )
+			{
+				if ( gap <= 0 ) continue;
+				return null;
+			}
+			float crossing = -gap / separationSpeed;
+			if ( separationSpeed > 0 ) exit = MathF.Min( exit, crossing );
+			else if ( crossing > entry )
+			{
+				entry = crossing;
+				entryFace = face;
+			}
+		}
+		bool missed = entry > exit, startedInside = entry < 0;
+		return missed || startedInside || entryFace == null ? null : new( entry, entryFace );
+	}
+
+	static float? FindGround( Ground ground, Vector3 from, Vector3 look, float reach )
+	{
+		float HeightAbove( float distance )
+		{
+			var point = from + look * distance;
+			return point.z - ground.HeightAt( point );
+		}
+
+		float previous = look.z < -MinDescent ? Math.Clamp( (from.z - Ground.MaxHeight - 1) / -look.z, 0, reach ) : 0;
+		float previousHeight = HeightAbove( previous );
+		for ( float distance = MathF.Min( previous + GroundSearchStride, reach ); ; distance = MathF.Min( distance + GroundSearchStride, reach ) )
+		{
+			float height = HeightAbove( distance );
+			bool crossesDownward = previousHeight >= 0 && height < 0;
+			if ( crossesDownward )
+			{
+				var (above, below) = NarrowCrossing( HeightAbove, previous, distance );
+				if ( ground.IsSolid( from + look * below ) ) return above;
+			}
+			if ( distance >= reach ) return null;
+			previousHeight = height;
+			previous = distance;
+		}
+	}
+
+	static (float Above, float Below) NarrowCrossing( Func<float, float> heightAbove, float above, float below )
+	{
+		for ( int i = 0; i < CrossingRefinements; i++ )
+		{
+			float middle = (above + below) / 2;
+			if ( heightAbove( middle ) >= 0 ) above = middle;
+			else below = middle;
+		}
+		return (above, below);
 	}
 }

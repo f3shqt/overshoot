@@ -2,7 +2,6 @@ using System.Threading.Tasks;
 
 namespace Overshoot;
 
-/// <summary>The standard s&box body, wearing a player's own outfit.</summary>
 public static class Avatar
 {
 	// The engine dresses only this body. The older Citizen stays undressed.
@@ -12,14 +11,14 @@ public static class Avatar
 	{
 		var body = Kit.Child( parent, "Avatar", Vector3.Zero, Rotation.Identity ).AddComponent<SkinnedModelRenderer>();
 		body.Model = Model.Load( BodyModel );
-		Stand( body );
-		_ = Dress( body, Outfit( owner ) );
+		SetStanding( body );
+		_ = DressAsync( body, OutfitOf( owner ) );
 		return body;
 	}
 
-	static void Stand( SkinnedModelRenderer body ) => body.Set( "b_grounded", true );
+	static void SetStanding( SkinnedModelRenderer body ) => body.Set( "b_grounded", true );
 
-	static async Task Dress( SkinnedModelRenderer body, ClothingContainer outfit )
+	static async Task DressAsync( SkinnedModelRenderer body, ClothingContainer outfit )
 	{
 		var dresser = Dresser.GetOrCreate( body );
 		// Everyone collides as the same 72 inch box, so nobody may look taller than they are.
@@ -27,10 +26,10 @@ public static class Avatar
 		dresser.UpdateAppearance( outfit );
 		await dresser.ApplyAsync( outfit, default );
 		// Some skins replace the model, which resets its pose.
-		if ( body.IsValid() ) Stand( body );
+		if ( body.IsValid() ) SetStanding( body );
 	}
 
-	static ClothingContainer Outfit( Connection owner )
+	static ClothingContainer OutfitOf( Connection owner )
 	{
 		bool isLocal = owner == null || owner == Connection.Local;
 		return isLocal ? ClothingContainer.CreateFromLocalUser() : ClothingContainer.CreateFromConnection( owner, true );

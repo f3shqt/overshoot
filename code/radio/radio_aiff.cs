@@ -1,91 +1,113 @@
-using System.Buffers.Binary;
+using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace Overshoot;
 
-// The container is always big endian. Only the sample data changes order for sowt.
 internal static class RadioAiff
 {
-	const int FrameLimit = 24 * 1024 * 1024;
+	const int ContainerHeaderLength = 12, ChunkHeaderLength = 8;
+	const int PlainFormatLength = 18, CompressionOffset = 18, CompressionNameLengthOffset = 22, CompressionNameOffset = 23;
+	const int SoundHeaderLength = 8;
+	const uint AifcVersion = 0xa2805140;
+	const int ExtendedExponentBias = 16383;
+	const int LowestPlayableExponent = 12, HighestPlayableExponent = 17;
+	const int KeptBits = 16;
 
-	static bool Tag( ReadOnlySpan<byte> data, string name ) =>
-		data[0] == name[0] && data[1] == name[1] && data[2] == name[2] && data[3] == name[3];
+	readonly record struct Chunks( bool IsAifc, ReadOnlyMemory<byte> Format, ReadOnlyMemory<byte> Sound );
 
-	static int SampleRate( ReadOnlySpan<byte> number )
+	internal static (short[] Mono, int Rate) Decode( byte[] data )
 	{
-		// An 80-bit extended value has a biased exponent and an explicit leading bit.
-		int exponent = BinaryPrimitives.ReadUInt16BigEndian( number ) - 16383;
-		ulong mantissa = BinaryPrimitives.ReadUInt64BigEndian( number[2..] );
-		if ( exponent is < 12 or > 17 || mantissa >> 63 == 0 ) throw new FormatException();
-		double hz = mantissa / (double)(1UL << (63 - exponent));
-		if ( hz is < 8000 or > 192000 ) throw new FormatException();
-		return (int)Math.Round( hz );
+		var chunks = ReadChunks( data );
+		var format = chunks.Format.Span;
+		var sound = chunks.Sound.Span;
+		bool littleEndianSamples = chunks.IsAifc && format[CompressionOffset..].HasTag( "sowt" );
+		bool compressed = chunks.IsAifc && !littleEndianSamples && !format[CompressionOffset..].HasTag( "NONE" );
+		if ( compressed ) throw new MalformedAudioException();
+
+		int channels = ReadInt16BigEndian( format );
+		int frames = ReadInt32BigEndian( format[2..] );
+		int bits = ReadUInt16BigEndian( format[6..] );
+		int rate = ReadSampleRate( format[8..] );
+		int sampleWidth = (bits + 7) / 8;
+		int soundOffset = ReadInt32BigEndian( sound );
+		if ( channels < 1 || frames is < 1 or > RadioLimits.FrameLimit || bits is < 1 or > 32 || soundOffset < 0 ||
+			(long)frames * channels * sampleWidth > sound.Length - SoundHeaderLength - soundOffset ) throw new MalformedAudioException();
+
+		var samples = sound[(SoundHeaderLength + soundOffset)..];
+		return (MixToMono( samples, frames, channels, bits, sampleWidth, littleEndianSamples ), rate);
 	}
 
-	internal static short[] Decode( byte[] data, out int rate )
+	static Chunks ReadChunks( byte[] data )
 	{
 		ReadOnlySpan<byte> file = data;
-		if ( file.Length < 12 || !Tag( file, "FORM" ) ||
-			BinaryPrimitives.ReadInt32BigEndian( file[4..] ) != file.Length - 8 ) throw new FormatException();
-		bool aifc = Tag( file[8..], "AIFC" );
-		if ( !aifc && !Tag( file[8..], "AIFF" ) ) throw new FormatException();
+		if ( file.Length < ContainerHeaderLength || !file.HasTag( "FORM" ) ||
+			ReadInt32BigEndian( file[4..] ) != file.Length - ChunkHeaderLength ) throw new MalformedAudioException();
+		bool isAifc = file[8..].HasTag( "AIFC" );
+		if ( !isAifc && !file[8..].HasTag( "AIFF" ) ) throw new MalformedAudioException();
 
-		ReadOnlySpan<byte> format = default, sound = default;
-		bool version = false;
-		file = file[12..];
-		while ( !file.IsEmpty )
+		ReadOnlyMemory<byte> format = default, sound = default;
+		bool hasVersion = false;
+		for ( int position = ContainerHeaderLength; position < data.Length; )
 		{
-			if ( file.Length < 8 ) throw new FormatException();
-			int size = BinaryPrimitives.ReadInt32BigEndian( file[4..] );
-			if ( size < 0 || size > file.Length - 8 - (size & 1) ) throw new FormatException();
-			var chunk = file.Slice( 8, size );
-			if ( Tag( file, "COMM" ) )
+			var header = file[position..];
+			if ( header.Length < ChunkHeaderLength ) throw new MalformedAudioException();
+			int size = ReadInt32BigEndian( header[4..] );
+			int padding = size & 1;
+			if ( size < 0 || size > header.Length - ChunkHeaderLength - padding ) throw new MalformedAudioException();
+			var chunk = data.AsMemory( position + ChunkHeaderLength, size );
+			if ( header.HasTag( "COMM" ) )
 			{
-				if ( !format.IsEmpty || size < (aifc ? 23 : 18) ) throw new FormatException();
-				if ( aifc && chunk[22] > size - 23 ) throw new FormatException();
+				if ( !format.IsEmpty || !IsCompleteFormat( chunk.Span, isAifc ) ) throw new MalformedAudioException();
 				format = chunk;
 			}
-			else if ( Tag( file, "SSND" ) )
+			else if ( header.HasTag( "SSND" ) )
 			{
-				if ( !sound.IsEmpty || size < 8 ) throw new FormatException();
+				if ( !sound.IsEmpty || size < SoundHeaderLength ) throw new MalformedAudioException();
 				sound = chunk;
 			}
-			else if ( aifc && Tag( file, "FVER" ) )
+			else if ( isAifc && header.HasTag( "FVER" ) )
 			{
-				if ( version || size != 4 || BinaryPrimitives.ReadUInt32BigEndian( chunk ) != 0xa2805140u )
-					throw new FormatException();
-				version = true;
+				if ( hasVersion || size != sizeof( uint ) || ReadUInt32BigEndian( chunk.Span ) != AifcVersion ) throw new MalformedAudioException();
+				hasVersion = true;
 			}
-			file = file[(8 + size + (size & 1))..];
+			position += ChunkHeaderLength + size + padding;
 		}
-		if ( format.IsEmpty || sound.IsEmpty || aifc && !version ) throw new FormatException();
-		bool little = aifc && Tag( format[18..], "sowt" );
-		if ( aifc && !little && !Tag( format[18..], "NONE" ) ) throw new NotSupportedException();
+		if ( format.IsEmpty || sound.IsEmpty || isAifc && !hasVersion ) throw new MalformedAudioException();
+		return new( isAifc, format, sound );
+	}
 
-		int channels = BinaryPrimitives.ReadInt16BigEndian( format );
-		int frames = BinaryPrimitives.ReadInt32BigEndian( format[2..] );
-		int bits = BinaryPrimitives.ReadUInt16BigEndian( format[6..] );
-		rate = SampleRate( format[8..] );
-		int width = (bits + 7) / 8;
-		int skip = BinaryPrimitives.ReadInt32BigEndian( sound );
-		if ( channels < 1 || frames is < 1 or > FrameLimit || bits is < 1 or > 32 || skip < 0 ||
-			(long)frames * channels * width > sound.Length - 8 - skip ) throw new FormatException();
+	static bool IsCompleteFormat( ReadOnlySpan<byte> format, bool isAifc ) => isAifc
+		? format.Length >= CompressionNameOffset && format[CompressionNameLengthOffset] <= format.Length - CompressionNameOffset
+		: format.Length >= PlainFormatLength;
 
-		// PCM is signed and left justified. Retain the high 16 bits of each
-		// sample, then average the interleaved channels without changing gain.
+	// The rate is an 80-bit extended float: a biased exponent, then a mantissa with an explicit leading bit.
+	static int ReadSampleRate( ReadOnlySpan<byte> extendedFloat )
+	{
+		int exponent = ReadUInt16BigEndian( extendedFloat ) - ExtendedExponentBias;
+		ulong mantissa = ReadUInt64BigEndian( extendedFloat[2..] );
+		bool hasLeadingBit = mantissa >> 63 != 0;
+		if ( exponent is < LowestPlayableExponent or > HighestPlayableExponent || !hasLeadingBit ) throw new MalformedAudioException();
+		double rate = mantissa / (double)(1UL << (63 - exponent));
+		if ( !RadioLimits.IsPlayableRate( rate ) ) throw new MalformedAudioException();
+		return (int)Math.Round( rate );
+	}
+
+	static short[] MixToMono( ReadOnlySpan<byte> samples, int frames, int channels, int bits, int sampleWidth, bool littleEndian )
+	{
 		var mono = new short[frames];
-		int index = 8 + skip + (little ? width - 1 : 0);
-		int next = little ? -1 : 1;
-		int mask = 0xffff << Math.Max( 0, 16 - bits );
-		for ( int i = 0; i < frames; i++ )
+		int highByte = littleEndian ? sampleWidth - 1 : 0;
+		int lowByte = littleEndian ? sampleWidth - 2 : 1;
+		int validBits = 0xffff << Math.Max( 0, KeptBits - bits );
+		int position = 0;
+		for ( int frame = 0; frame < frames; frame++ )
 		{
 			int sum = 0;
-			for ( int c = 0; c < channels; c++, index += width )
+			for ( int channel = 0; channel < channels; channel++, position += sampleWidth )
 			{
-				int value = sound[index] << 8;
-				if ( width > 1 ) value |= sound[index + next];
-				sum += unchecked( (short)(value & mask) );
+				int sample = samples[position + highByte] << 8;
+				if ( sampleWidth > 1 ) sample |= samples[position + lowByte];
+				sum += unchecked( (short)(sample & validBits) );
 			}
-			mono[i] = (short)(sum / channels);
+			mono[frame] = (short)(sum / channels);
 		}
 		return mono;
 	}

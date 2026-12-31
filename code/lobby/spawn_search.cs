@@ -11,11 +11,11 @@ public static class SpawnSearch
 			!course.HasSolidPieceIn( StandingRoom.RoomyBody.Translate( feet ) ) && isFreeInScene( feet );
 
 		var start = course.Preset.SpawnFor( slot );
-		if ( course.Ground.Solid( start ) ) start.z = MathF.Max( start.z, OnGround( course, start ).z );
+		if ( course.Ground.IsSolid( start ) ) start.z = MathF.Max( start.z, OnGround( course, start ).z );
 		if ( IsFree( start ) ) return start;
 		foreach ( var beside in StandingRoom.Around( start, SearchRadii ) )
 		{
-			if ( !course.Ground.Solid( beside ) ) continue;
+			if ( !course.Ground.IsSolid( beside ) ) continue;
 			var feet = OnGround( course, beside );
 			if ( IsFree( feet ) ) return feet;
 		}

@@ -1,174 +1,180 @@
 namespace Overshoot;
 
-/// <summary>Cloudworks: turf-topped slate islands over a sea of cloud. Jump pads climb, long launches come home.</summary>
 internal static class Cloudworks
 {
-	/// <summary>A fall is over in about a second.</summary>
-	public const float Kill = 130;
+	const float FallLine = 130;
+	const float MainLineY = -700, ThirdHopX = 1950;
+	const float TowerDeckTop = 975;
+	const float HomewardYaw = -150;
 
-	readonly record struct Isle( float X, float Y, float RadiusX, float RadiusY, float Z, float Ragged = 1 );
+	readonly record struct Isle( float X, float Y, float RadiusX, float RadiusY, float Height )
+	{
+		public bool IsLarge => RadiusX > 1200;
 
-	static readonly Isle Home = new( -3900, -700, 2350, 2250, 500 ), First = new( -350, -700, 950, 560, 600 ), Second = new( 1800, -700, 950, 700, 700 ),
-		Third = new( 1950, 1700, 640, 1430, 800 ), Drop = new( -780, 1790, 1520, 760, 700 );
+		public float SignedDistanceTo( float x, float y )
+		{
+			float radiiAway = Shape.Length( (x - X) / RadiusX, (y - Y) / RadiusY );
+			float raggedness = 90 * Shape.Noise( x / 420, y / 420, 51 ) + 50 * Shape.Noise( x / 230, y / 230, 52 );
+			return (radiiAway - 1) * MathF.Min( RadiusX, RadiusY ) + raggedness * (IsLarge ? 1.4f : .7f);
+		}
+	}
+
+	static readonly Isle Home = new( -3900, -700, 2350, 2250, 500 ), LongDrop = new( -780, 1790, 1520, 760, 700 );
 	static readonly Isle[] Isles =
 	{
-		Home, First, Second, Third, Drop,
+		Home, new( -350, -700, 950, 560, 600 ), new( 1800, -700, 950, 700, 700 ), new( 1950, 1700, 640, 1430, 800 ), LongDrop,
 		new( -500, -4100, 1750, 1500, 500 ), new( 4700, -2700, 1500, 1700, 640 ), new( 4900, 4300, 1400, 1300, 980 ), new( -4200, 4600, 1500, 1250, 620 ),
 		new( 1100, 5100, 900, 700, 860 ), new( 3900, 900, 420, 480, 760 ), new( -2100, 3900, 330, 300, 560 ), new( 2300, -4300, 420, 380, 560 ), new( -6500, 2700, 450, 380, 700 )
 	};
 
-	/// <summary>Distance outside an island, roughly in inches.</summary>
-	static float Beyond( Isle i, float x, float y )
+	static (Isle Isle, float SignedDistance) Nearest( float x, float y )
 	{
-		float dx = x - i.X, dy = y - i.Y, r = Shape.Length( dx / i.RadiusX, dy / i.RadiusY );
-		float wobble = 90 * Shape.Noise( x / 420, y / 420, 51 ) + 50 * Shape.Noise( x / 230, y / 230, 52 );
-		return (r - 1) * MathF.Min( i.RadiusX, i.RadiusY ) + wobble * i.Ragged * (i.RadiusX > 1200 ? 1.4f : .7f);
-	}
-
-	static (Isle Isle, float Beyond) Nearest( float x, float y )
-	{
-		var best = (Isles[0], float.MaxValue);
-		foreach ( var i in Isles )
+		var nearest = (Isle: Isles[0], SignedDistance: float.MaxValue);
+		foreach ( var isle in Isles )
 		{
-			float d = Beyond( i, x, y );
-			if ( d < best.Item2 ) best = (i, d);
+			float distance = isle.SignedDistanceTo( x, y );
+			if ( distance < nearest.SignedDistance ) nearest = (isle, distance);
 		}
-		return best;
+		return nearest;
 	}
 
-	static bool Land( float x, float y ) => Nearest( x, y ).Beyond < 0;
+	static bool IsLand( float x, float y ) => Nearest( x, y ).SignedDistance < 0;
 
 	static float Height( float x, float y )
 	{
-		var (isle, d) = Nearest( x, y );
-		// Level in the middle, with a low broken rim that never stands in a take-off.
-		float rim = Easing.SmoothStep( -330, -120, d ) * MathF.Max( 0, Shape.Noise( x / 300, y / 300, 53 ) ) * 46;
-		bool lane = MathF.Abs( y + 700 ) < 420 && x is > -3200 and < 2900 || MathF.Abs( x - 1950 ) < 420 && y is > -1500 and < 3200 || isle == Drop;
-		return isle.Z + (lane ? 0 : rim);
+		var (isle, distance) = Nearest( x, y );
+		bool isTakeOff = MathF.Abs( y - MainLineY ) < 420 && x is > -3200 and < 2900
+			|| MathF.Abs( x - ThirdHopX ) < 420 && y is > -1500 and < 3200
+			|| isle == LongDrop;
+		if ( isTakeOff ) return isle.Height;
+		float brokenRim = Easing.SmoothStep( -330, -120, distance ) * MathF.Max( 0, Shape.Noise( x / 300, y / 300, 53 ) ) * 46;
+		return isle.Height + brokenRim;
 	}
 
-	/// <summary>How far a wide row of pads can go along a ray before one of them hangs over the edge.</summary>
-	static Vector3 Rim( Ground g, float x, float y, float yaw )
+	static Vector3 LastSpotForPadRow( Ground ground, float x, float y, float yaw )
 	{
-		var turn = Rotation.FromYaw( yaw );
-		var step = turn.Forward * 10;
-		var p = new Vector3( x, y, 0 );
-		while ( g.Solid( p + step ) && g.Solid( p + step + turn.Left * 90 ) && g.Solid( p + step - turn.Left * 90 ) ) p += step;
-		return p.WithZ( g.HeightAt( p ) );
+		const float rowHalfWidth = 90, stepLength = 10;
+		var heading = Rotation.FromYaw( yaw );
+		var step = heading.Forward * stepLength;
+		var spot = new Vector3( x, y, 0 );
+		bool HasGroundUnderRow( Vector3 centre ) =>
+			ground.IsSolid( centre ) && ground.IsSolid( centre + heading.Left * rowHalfWidth ) && ground.IsSolid( centre - heading.Left * rowHalfWidth );
+
+		while ( HasGroundUnderRow( spot + step ) ) spot += step;
+		return spot.WithZ( ground.HeightAt( spot ) );
 	}
 
-	const float Homeward = -150;
+	static Vector3 HomewardTakeOff( Ground ground ) => LastSpotForPadRow( ground, LongDrop.X, LongDrop.Y - 100, HomewardYaw );
 
 	static IEnumerable<Piece> Starter( Ground ground )
 	{
-		var kit = new Parts( ground );
-		kit.Lay( PieceKind.Boombox, -3050, -510, 215 );
+		var parts = new Parts( ground );
+		parts.AddOnGround( PieceKind.Boombox, -3050, -510, 215 );
+		AddHop( parts, ground, -2400, MainLineY, 0, 2 );
+		AddHop( parts, ground, -100, MainLineY, 0, 1 );
+		AddHop( parts, ground, ThirdHopX, -500, 90, 1 );
+		AddTower( parts );
+		AddFlightHome( parts, ground );
+		return parts.Pieces;
+	}
 
-		// Up: a row of jump pads at the edge of each island. A walking start clears every one of these.
-		void Hop( float x, float y, float yaw, int strips )
-		{
-			var turn = Rotation.FromYaw( yaw );
-			var edge = Rim( ground, x, y, yaw ) - turn.Forward * 50;
-			foreach ( int side in new[] { -60, 0, 60 } )
-			{
-				var p = edge + turn.Left * side;
-				kit.Lay( PieceKind.JumpPad, p.x, p.y, yaw );
-			}
-			var run = edge - turn.Forward * (30 + 50 + 100 * (strips - 1));
-			kit.Strips( run.x, run.y, yaw, strips );
-		}
-		Hop( -2400, -700, 0, 2 );
-		Hop( -100, -700, 0, 1 );
-		Hop( 1950, -500, 90, 1 );
+	static void AddHop( Parts parts, Ground ground, float x, float y, float yaw, int strips )
+	{
+		var forward = Rotation.FromYaw( yaw ).Forward;
+		var padRow = LastSpotForPadRow( ground, x, y, yaw ) - forward * 50;
+		parts.AddPadRow( PieceKind.JumpPad, padRow, yaw );
+		var firstStrip = padRow - forward * (30 + 50 + 100 * (strips - 1));
+		parts.AddStrips( firstStrip.x, firstStrip.y, yaw, strips );
+	}
 
-		// Straight up on the third island: a pad below, a deck above, and the long drop off its side.
-		foreach ( int side in new[] { -60, 0, 60 } ) kit.Lay( PieceKind.JumpPad, 1950 + side, 1100, 90 );
-		var decks = kit.Platform( 1550, 1250, 3, 4, 800, 975 );
-		for ( int j = 1; j < 4; j++ )
-			foreach ( int side in new[] { -60, 0, 60 } ) kit.Add( PieceKind.LaunchPad, new( 1590, 1350 + j * 200 + side, 975 ), 180, decks[j * 3] );
-		// A second storey for anyone who wants to go higher.
-		kit.Add( PieceKind.JumpPad, new( 2050, 1750, 975 ), 0, decks[2 * 3 + 2] );
-		kit.Platform( 2150, 1850, 1, 1, 975, 1150 );
+	static void AddTower( Parts parts )
+	{
+		foreach ( int offset in Parts.PadRowOffsets ) parts.AddOnGround( PieceKind.JumpPad, ThirdHopX + offset, 1100, 90 );
+		var tower = parts.AddPlatform( 1550, 1250, 3, 4, 800, TowerDeckTop );
+		for ( int row = 1; row < 4; row++ )
+			foreach ( int offset in Parts.PadRowOffsets )
+				parts.Add( PieceKind.LaunchPad, new( 1590, 1350 + row * 200 + offset, TowerDeckTop ), 180, tower.DeckAt( 0, row ) );
+		parts.Add( PieceKind.JumpPad, new( 2050, 1750, TowerDeckTop ), 0, tower.DeckAt( 2, 2 ) );
+		parts.AddPlatform( 2150, 1850, 1, 1, TowerDeckTop, 1150 );
+	}
 
-		// Home: launch pads on the near corner of the last island, pointing at the big one.
-		var out_ = Rotation.FromYaw( Homeward );
-		var last = Rim( ground, Drop.X, Drop.Y - 100, Homeward ) - out_.Forward * 60;
-		foreach ( int side in new[] { -60, 0, 60 } )
-		{
-			var p = last + out_.Left * side;
-			kit.Lay( PieceKind.LaunchPad, p.x, p.y, Homeward );
-		}
-		var lead = last - out_.Forward * 180;
-		kit.Strips( lead.x, lead.y, Homeward, 1 );
-		return kit.List;
+	static void AddFlightHome( Parts parts, Ground ground )
+	{
+		var forward = Rotation.FromYaw( HomewardYaw ).Forward;
+		var padRow = HomewardTakeOff( ground ) - forward * 60;
+		parts.AddPadRow( PieceKind.LaunchPad, padRow, HomewardYaw );
+		var strip = padRow - forward * 180;
+		parts.AddStrips( strip.x, strip.y, HomewardYaw, 1 );
 	}
 
 	static Route[] Routes( Ground ground )
 	{
-		Vector3 G( float x, float y ) => new( x, y, ground.HeightAt( x, y ) );
-		var out_ = Rotation.FromYaw( Homeward ).Forward;
-		var last = Rim( ground, Drop.X, Drop.Y - 100, Homeward );
-		var from = last - out_ * 700;
+		Vector3 OnGround( float x, float y ) => new( x, y, ground.HeightAt( x, y ) );
+		var homeward = Rotation.FromYaw( HomewardYaw ).Forward;
+		var takeOff = HomewardTakeOff( ground );
+		var runUp = takeOff - homeward * 700;
 		return new[]
 		{
-			new Route( "Up one", new[] { G( -3300, -700 ), Rim( ground, -2400, -700, 0 ), G( -100, -700 ) } ),
-			new Route( "Up two", new[] { G( -700, -700 ), Rim( ground, -100, -700, 0 ), G( 2100, -700 ) } ),
-			new Route( "Up three", new[] { G( 1950, -1000 ), Rim( ground, 1950, -500, 90 ), G( 1950, 1000 ) } ),
-			new Route( "Tower", new[] { G( 1950, 500 ), G( 1950, 1100 ), new Vector3( 1950, 2000, 975 ) } ),
-			new Route( "Long drop", new[] { new Vector3( 2080, 1750, 975 ), new Vector3( 1590, 1750, 975 ), G( -900, 1750 ) } ),
-			new Route( "Home", new[] { G( from.x, from.y ), last, G( last.x + out_.x * 1900, last.y + out_.y * 1900 ) } )
+			new Route( "Up one", new[] { OnGround( -3300, MainLineY ), LastSpotForPadRow( ground, -2400, MainLineY, 0 ), OnGround( -100, MainLineY ) } ),
+			new Route( "Up two", new[] { OnGround( -700, MainLineY ), LastSpotForPadRow( ground, -100, MainLineY, 0 ), OnGround( 2100, MainLineY ) } ),
+			new Route( "Up three", new[] { OnGround( ThirdHopX, -1000 ), LastSpotForPadRow( ground, ThirdHopX, -500, 90 ), OnGround( ThirdHopX, 1000 ) } ),
+			new Route( "Tower", new[] { OnGround( ThirdHopX, 500 ), OnGround( ThirdHopX, 1100 ), new Vector3( ThirdHopX, 2000, TowerDeckTop ) } ),
+			new Route( "Long drop", new[] { new Vector3( 2080, 1750, TowerDeckTop ), new Vector3( 1590, 1750, TowerDeckTop ), OnGround( -900, 1750 ) } ),
+			new Route( "Home", new[] { OnGround( runUp.x, runUp.y ), takeOff, OnGround( takeOff.x + homeward.x * 1900, takeOff.y + homeward.y * 1900 ) } )
 		};
+	}
+
+	static bool IsReservedForBuilding( float x, float y )
+	{
+		var (isle, distance) = Nearest( x, y );
+		float plantedRimWidth = isle == Home ? 560 : isle.IsLarge ? 480 : 2000;
+		return distance < -plantedRimWidth;
 	}
 
 	static IEnumerable<SceneryItem> Plant( Ground ground )
 	{
-		bool Open( float x, float y ) => Nearest( x, y ) is var (isle, d) && d < (isle == Home ? -560 : isle.RadiusX > 1200 ? -480 : -2000);
-		var grove = new Planter( Look, ground, 7409, Open );
-		grove.Plant( "harbor_beacon", 5250, 4500, 1, 210, 230, true );
-		for ( int k = 0; k < Isles.Length; k++ )
+		var planter = new Planter( Look, ground, 7409, IsReservedForBuilding );
+		planter.Plant( SceneryModel.HarborBeacon, 5250, 4500, 210 );
+		foreach ( var isle in Isles ) PlantIsle( planter, isle );
+		foreach ( var (x, y, yaw) in new[] { (-3000f, -1180f, 90f), (-3000, -220, -90), (-1950, -1180, 90), (-1950, -220, -90) } )
+			planter.PlantIfClear( SceneryModel.WorkLamp, x, y, yaw, routeClearance: 0 );
+		return planter.Items;
+	}
+
+	static void PlantIsle( Planter planter, Isle isle )
+	{
+		var dice = planter.Dice;
+		int stands = (int)((isle.RadiusX + isle.RadiusY) / 125);
+		for ( int i = 0; i < stands; i++ )
 		{
-			var isle = Isles[k];
-			int stands = (int)((isle.RadiusX + isle.RadiusY) / 125);
-			for ( int i = 0; i < stands; i++ )
-			{
-				float angle = grove.Dice.Range( 0, MathF.Tau ), far = grove.Dice.Range( .55f, .93f );
-				bool rocks = grove.Dice.Pick( 3 ) == 0;
-				grove.Stand( isle.X + MathF.Cos( angle ) * isle.RadiusX * far, isle.Y + MathF.Sin( angle ) * isle.RadiusY * far, 210, 2 + grove.Dice.Pick( 3 ), rocks, 3, 260 );
-			}
+			float angle = dice.Radians(), radiiAway = dice.Range( .55f, .93f );
+			bool isRocky = dice.OneIn( 3 );
+			float x = isle.X + MathF.Cos( angle ) * isle.RadiusX * radiiAway, y = isle.Y + MathF.Sin( angle ) * isle.RadiusY * radiiAway;
+			planter.PlantCluster( x, y, 210, 2 + dice.Pick( 3 ), isRocky, routeClearance: 260 );
 		}
-		foreach ( var (x, y, yaw) in new[] { (-3000f, -1180f, 90f), (-3000, -220, -90), (-1950, -1180, 90), (-1950, -220, -90) } ) grove.Plant( "work_lamp", x, y, 1, yaw, 0 );
-		return grove.List;
 	}
 
-	static Marking[] Lines()
+	static float SignedDistanceToPavedRunUps( Vector3 position )
 	{
-		var list = new List<Marking>();
-		for ( int i = -3; i <= 3; i++ ) list.Add( new( new( -2980, -700 + i * 60 ), new( 60, 14 ), 0, Paint.Ivory ) );
-		return list.ToArray();
-	}
-
-	/// <summary>Paved run-ups on the turf show the way round.</summary>
-	static float Lane( Vector3 p )
-	{
-		float a = Shape.Box( p.x + 350, p.y + 700, 3050, 190, 40 );
-		float b = Shape.Box( p.x - 1950, p.y - 700, 190, 1590, 40 );
-		return MathF.Min( a, b );
+		float mainLine = Shape.SignedDistanceToBox( position.x + 350, position.y - MainLineY, 3050, 190, 40 );
+		float thirdIsle = Shape.SignedDistanceToBox( position.x - ThirdHopX, position.y - 700, 190, 1590, 40 );
+		return MathF.Min( mainLine, thirdIsle );
 	}
 
 	public static WorldLook Look { get; } = new()
 	{
 		Preset = new()
 		{
-			Key = "cloudworks", Name = "Cloudworks", Cells = 160, Height = Height, Land = Land, Water = null, KillZ = Kill,
-			Spawn = new( -3200, -700, Home.Z + 1 ), Starter = Starter, Plant = Plant
+			Key = "cloudworks", Name = "Cloudworks", Cells = 160, Height = Height, Land = IsLand, Water = null, KillZ = FallLine,
+			Spawn = new( -3200, MainLineY, Home.Height + 1 ), StarterPieces = Starter, PlaceScenery = Plant
 		},
-		Coats = new Coat[] { new( Lane, ( p, n ) => Paint.Slabs( p, new( 146, 148, 140, 255 ), 300 ) ) },
-		Markings = Lines(), Routes = Routes, Islands = .5f,
+		CoatsFromTopDown = new Coat[] { new( SignedDistanceToPavedRunUps, ( position, normal ) => Paint.Slabs( position, new( 146, 148, 140, 255 ), 300 ) ) },
+		Markings = Marking.StartLine( -2980, MainLineY ).ToArray(), Routes = Routes, DistantIslandChance = .5f,
 		Menu = new( new( 300, 300, 620 ), 4300, 1250, 206, 62 ),
 		Sky = new()
 		{
 			Horizon = new( 224, 188, 164, 255 ), Low = new( 134, 184, 208, 255 ), Mid = new( 78, 150, 200, 255 ), High = new( 44, 104, 176, 255 ),
-			Sun = Rotation.From( 44, -40, 0 ), Haze = new( .50f, .64f, .73f )
+			SunlightDirection = Rotation.From( 44, -40, 0 ), Haze = new( .50f, .64f, .73f )
 		}
 	};
 }

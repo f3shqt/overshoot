@@ -1,71 +1,47 @@
 namespace Overshoot;
 
-internal enum RadioAction : byte { Pick, Play, Pause, Skip, ShuffleOn, ShuffleOff, Stop, Link, Unlink }
-
-/// <summary>What everybody knows about one group of linked cabinets. The epoch changes whenever frames have
-/// to start again, the take only when a track starts from its beginning.</summary>
-internal sealed record RadioGroup( int Id, int[] Cabinets, int Slot, int Revision, int Index, string Title,
-	bool Paused, bool Shuffle, bool Multiple, int Epoch, int Take, string Note )
-{
-	internal RadioTrack Track => new( Slot, Revision, Index, Title );
-	internal bool Has( int cabinet ) => Array.IndexOf( Cabinets, cabinet ) >= 0;
-}
-internal sealed record RadioShare( int Slot, int Revision );
-/// <summary>Why the music stopped at these cabinets.</summary>
-internal sealed record RadioNote( int[] Cabinets, string Text );
-internal sealed record RadioState( RadioShare[] Shares, RadioGroup[] Groups, RadioNote[] Notes )
-{
-	internal static readonly RadioState Empty = new( Array.Empty<RadioShare>(), Array.Empty<RadioGroup>(), Array.Empty<RadioNote>() );
-}
-
-/// <summary>Decides what every group plays. The host runs one for the lobby. Each machine also runs a private
-/// one for tracks only its own player hears. It touches neither the scene, the network nor any file.</summary>
 internal sealed class RadioHost
 {
-	internal const int GroupLimit = 8, SpeakerLimit = 32;
-	// Decoding a long file takes a while. Silence in the middle of a track does not.
-	internal const double LoadLimit = 25, StallLimit = 15;
-	const int ShortFrames = 10, NoteLimit = 4;
-	const double NoteTime = 20;
+	const int GroupLimit = 8, NoteLimit = 4;
+	const double NoteSeconds = 20, PickCooldownSeconds = .25, SkipCooldownSeconds = .3;
 
 	sealed class Group
 	{
 		internal RadioGroup State;
 		internal RadioQueue Queue;
-		internal double LastAudio, BudgetTime, NextPick, NextSkip;
-		internal float Budget = 6;
-		internal int Frames, High;
-		internal uint Recent;
+		internal RadioFrameGate Frames;
+		internal double NextPickAt, NextSkipAt;
 	}
 
 	readonly Dictionary<int, RadioManifest> libraries = new();
 	readonly List<Group> groups = new();
-	readonly List<(RadioNote Note, double Until)> notes = new();
-	readonly Func<int, Vector3?> where;
-	readonly bool local;
+	readonly List<(RadioNote Note, double ExpiresAt)> notes = new();
+	readonly Func<int, Vector3?> positionOf;
+	readonly bool isPrivate;
 	readonly Random random;
 	int nextId = 1;
 
-	/// <summary>Changes with every change of the state.</summary>
 	internal int Version { get; private set; }
-	/// <summary>Everything that can play, in the order it is listed.</summary>
 	internal List<RadioTrack> Tracks { get; private set; } = new();
 	internal IReadOnlyDictionary<int, RadioManifest> Libraries => libraries;
 
-	/// <param name="where">Position of a boombox, or null once it is gone.</param>
-	/// <param name="local">Played directly from memory, so there are no frames to wait for.</param>
-	internal RadioHost( Func<int, Vector3?> where, bool local = false, Random random = null )
+	internal RadioHost( Func<int, Vector3?> positionOf, bool isPrivate = false, Random random = null )
 	{
-		this.where = where;
-		this.local = local;
+		this.positionOf = positionOf;
+		this.isPrivate = isPrivate;
 		this.random = random ?? new Random();
 	}
 
-	internal RadioState State => new( libraries.OrderBy( l => l.Key ).Select( l => new RadioShare( l.Key, l.Value.Revision ) ).ToArray(),
-		groups.Select( g => g.State ).ToArray(), notes.Select( n => n.Note ).ToArray() );
+	internal RadioState State => new(
+		libraries.OrderBy( l => l.Key ).Select( l => new RadioShare( l.Key, l.Value.Revision ) ).ToArray(),
+		groups.Select( g => g.State ).ToArray(),
+		notes.Select( n => n.Note ).ToArray() );
 
-	internal RadioGroup At( int cabinet ) => Holding( cabinet )?.State;
-	Group Holding( int cabinet ) => groups.FirstOrDefault( g => g.State.Has( cabinet ) );
+	internal RadioGroup At( int cabinet ) => GroupAt( cabinet )?.State;
+
+	Group GroupAt( int cabinet ) => groups.FirstOrDefault( g => g.State.Has( cabinet ) );
+
+	bool Exists( int cabinet ) => positionOf( cabinet ) != null;
 
 	internal void Clear()
 	{
@@ -76,241 +52,256 @@ internal sealed class RadioHost
 		Version++;
 	}
 
-	/// <summary>A new, changed or (null) withdrawn library.</summary>
-	internal void Publish( int slot, RadioManifest list, double now )
+	internal void Publish( int slot, RadioManifest library, double now )
 	{
-		if ( list == null ? !libraries.Remove( slot ) : libraries.TryGetValue( slot, out var old ) && old.Revision == list.Revision ) return;
-		if ( list != null ) libraries[slot] = list;
+		if ( libraries.TryGetValue( slot, out var previous ) && previous.Revision == library.Revision ) return;
+		libraries[slot] = library;
+		FollowLibraryChange( slot, now );
+	}
+
+	internal void Withdraw( int slot, double now )
+	{
+		if ( libraries.Remove( slot ) ) FollowLibraryChange( slot, now );
+	}
+
+	void FollowLibraryChange( int slot, double now )
+	{
 		Tracks = RadioTrack.Combine( libraries );
 		Version++;
 		foreach ( var group in groups.ToArray() )
 		{
-			var state = group.State = group.State with { Multiple = Tracks.Count > 1 };
-			if ( state.Slot != slot ) continue;
-			int index = list == null ? -1 : Array.IndexOf( list.Titles, state.Title );
-			// The owner already has this one in memory. Only its number changed.
-			if ( index >= 0 ) group.State = state with { Revision = list.Revision, Index = index };
-			else if ( local ) Advance( group, now, $"{state.Title} is gone", "No tracks left" );
-			else Advance( group, now, $"{state.Title} is no longer shared", "No shared tracks left" );
+			group.State = group.State with { Multiple = Tracks.Count > 1 };
+			if ( group.State.Slot == slot ) KeepOrReplaceTrack( group, now );
 		}
 	}
 
-	/// <summary>Null when it worked, otherwise a few words for the player.</summary>
-	internal string Control( RadioAction action, int cabinet, RadioTrack track, bool shuffle, double now )
+	void KeepOrReplaceTrack( Group group, double now )
 	{
-		if ( where( cabinet ) == null ) return "Boombox unavailable";
-		var group = Holding( cabinet );
-		if ( action == RadioAction.Pick )
-		{
-			if ( !libraries.TryGetValue( track.Slot, out var list ) || list.Revision != track.Revision || (uint)track.Index >= (uint)list.Titles.Length )
-				return "The list changed. Pick again.";
-			// Never trust a title from a request.
-			track = track with { Title = list.Titles[track.Index] };
-			if ( group == null )
-			{
-				if ( groups.Count >= GroupLimit ) return "Eight playlists are playing. Link to one or stop one first.";
-				group = new Group { Queue = new( shuffle, random ), BudgetTime = now };
-				group.State = new( nextId++, new[] { cabinet }, 0, 0, 0, "", false, shuffle, Tracks.Count > 1, 0, 0, null );
-				groups.Add( group );
-			}
-			else if ( group.NextPick > now ) return "Try again in a moment";
-			group.NextPick = now + .25;
-			group.Queue.Start( track );
-			group.State = group.State with { Paused = false };
-			notes.RemoveAll( n => n.Note.Cabinets.Any( group.State.Has ) );
-			Begin( group, track, now, null );
-			return null;
-		}
-		if ( action == RadioAction.Link )
-		{
-			if ( group != null ) return "This boombox is already playing";
-			var nearest = Nearest( cabinet, false );
-			if ( nearest == null ) return groups.Count == 0 ? "Nothing is playing" : "This group has 32 speakers";
-			Add( nearest, cabinet );
-			return null;
-		}
+		string title = group.State.Title;
+		int index = libraries.TryGetValue( group.State.Slot, out var library ) ? Array.IndexOf( library.Titles, title ) : -1;
+		if ( index >= 0 ) group.State = group.State with { Revision = library.Revision, Index = index };
+		else if ( isPrivate ) Advance( group, now, $"{title} is gone", "No tracks left" );
+		else Advance( group, now, $"{title} is no longer shared", "No shared tracks left" );
+	}
+
+	internal string ControlOrRefuse( RadioRequest request, double now )
+	{
+		if ( !Exists( request.Cabinet ) ) return "Boombox unavailable";
+		var group = GroupAt( request.Cabinet );
+		if ( request.Action == RadioAction.Pick ) return PickOrRefuse( group, request, now );
+		if ( request.Action == RadioAction.Link ) return LinkOrRefuse( group, request.Cabinet );
 		if ( group == null ) return "This boombox is idle";
-		var state = group.State;
-		switch ( action )
+		switch ( request.Action )
 		{
-			case RadioAction.Unlink:
-				if ( state.Cabinets.Length < 2 ) return "This is the only speaker";
-				group.State = state with { Cabinets = state.Cabinets.Where( c => c != cabinet ).ToArray() };
-				break;
-			case RadioAction.Stop:
-				groups.Remove( group );
-				break;
-			case RadioAction.Pause:
-				if ( state.Paused ) return null;
-				group.State = state with { Paused = true };
-				break;
-			case RadioAction.Play:
-				if ( !state.Paused ) return null;
-				group.State = state with { Paused = false };
-				Restart( group, now );
-				break;
-			case RadioAction.Skip:
-				if ( !state.Multiple ) return "There is only one track";
-				if ( group.NextSkip > now ) return "Try again in a moment";
-				group.NextSkip = now + .3;
-				Advance( group, now, null, "Nothing else can play" );
-				break;
-			case RadioAction.ShuffleOn:
-			case RadioAction.ShuffleOff:
-				bool on = action == RadioAction.ShuffleOn;
-				if ( on == state.Shuffle ) return null;
-				group.Queue.SetShuffle( on, state.Track );
-				group.State = state with { Shuffle = on };
-				break;
+			case RadioAction.Unlink: return UnlinkOrRefuse( group, request.Cabinet );
+			case RadioAction.Skip: return SkipOrRefuse( group, now );
+			case RadioAction.Stop: Stop( group ); return null;
+			case RadioAction.Pause: Pause( group ); return null;
+			case RadioAction.Play: Resume( group, now ); return null;
+			case RadioAction.ShuffleOn: SetShuffle( group, true ); return null;
+			case RadioAction.ShuffleOff: SetShuffle( group, false ); return null;
 			default: return "Boombox unavailable";
 		}
-		Version++;
+	}
+
+	string PickOrRefuse( Group group, RadioRequest request, double now )
+	{
+		var requested = request.Track;
+		if ( !libraries.TryGetValue( requested.Slot, out var library ) || library.Revision != requested.Revision || !library.HasIndex( requested.Index ) )
+			return "The list changed. Pick again.";
+		if ( group == null )
+		{
+			if ( groups.Count >= GroupLimit ) return "Eight playlists are playing. Link to one or stop one first.";
+			group = AddGroup( request.Cabinet, request.Shuffle, now );
+		}
+		else if ( group.NextPickAt > now ) return "Try again in a moment";
+		group.NextPickAt = now + PickCooldownSeconds;
+		var track = requested with { Title = library.Titles[requested.Index] };
+		group.Queue.StartPass( track );
+		group.State = group.State with { Paused = false };
+		ForgetNotesAt( group.State.Cabinets );
+		Begin( group, track, now, null );
 		return null;
 	}
 
-	/// <summary>Frames start again with a clean sequence. The rate budget carries on.</summary>
-	void Restart( Group group, double now )
+	Group AddGroup( int cabinet, bool shuffle, double now )
 	{
-		group.State = group.State with { Epoch = group.State.Epoch + 1 };
-		group.LastAudio = now;
-		group.Frames = group.High = 0;
-		group.Recent = 0;
+		var group = new Group
+		{
+			State = new( nextId++, new[] { cabinet }, 0, 0, 0, "", false, shuffle, Tracks.Count > 1, 0, 0, null ),
+			Queue = new( shuffle, random ),
+			Frames = new( now )
+		};
+		groups.Add( group );
+		return group;
+	}
+
+	string LinkOrRefuse( Group group, int cabinet )
+	{
+		if ( group != null ) return "This boombox is already playing";
+		if ( NearestWithRoom( groups, cabinet ) is not { } nearest )
+			return groups.Count == 0 ? "Nothing is playing" : "This group has 32 speakers";
+		AddSpeaker( nearest, cabinet );
+		return null;
+	}
+
+	string UnlinkOrRefuse( Group group, int cabinet )
+	{
+		if ( group.State.Cabinets.Length < 2 ) return "This is the only speaker";
+		Change( group, group.State with { Cabinets = group.State.Cabinets.Where( c => c != cabinet ).ToArray() } );
+		return null;
+	}
+
+	string SkipOrRefuse( Group group, double now )
+	{
+		if ( !group.State.Multiple ) return "There is only one track";
+		if ( group.NextSkipAt > now ) return "Try again in a moment";
+		group.NextSkipAt = now + SkipCooldownSeconds;
+		Advance( group, now, null, "Nothing else can play" );
+		return null;
+	}
+
+	void Stop( Group group )
+	{
+		groups.Remove( group );
 		Version++;
+	}
+
+	void Pause( Group group )
+	{
+		if ( !group.State.Paused ) Change( group, group.State with { Paused = true } );
+	}
+
+	void Resume( Group group, double now )
+	{
+		if ( group.State.Paused ) RestartFrames( group, group.State with { Paused = false }, now );
+	}
+
+	void SetShuffle( Group group, bool shuffle )
+	{
+		if ( shuffle == group.State.Shuffle ) return;
+		group.Queue.SetShuffle( shuffle, group.State.Track );
+		Change( group, group.State with { Shuffle = shuffle } );
+	}
+
+	void Change( Group group, RadioGroup state )
+	{
+		group.State = state;
+		Version++;
+	}
+
+	void RestartFrames( Group group, RadioGroup state, double now )
+	{
+		Change( group, state with { Epoch = state.Epoch + 1 } );
+		group.Frames.RestartSequence( now );
 	}
 
 	void Begin( Group group, RadioTrack track, double now, string note )
 	{
-		group.State = group.State with
+		var state = group.State with
 		{
 			Slot = track.Slot, Revision = track.Revision, Index = track.Index, Title = track.Title, Take = group.State.Take + 1, Note = note
 		};
-		Restart( group, now );
+		RestartFrames( group, state, now );
 	}
 
-	void Advance( Group group, double now, string note, string end )
+	void Advance( Group group, double now, string noteOnNext, string noteAtEnd )
 	{
-		if ( group.Queue.Next( Tracks, group.State.Track ) is { } next ) Begin( group, next, now, note );
-		else End( group, end, now );
+		if ( group.Queue.Next( Tracks, group.State.Track ) is { } next ) Begin( group, next, now, noteOnNext );
+		else End( group, noteAtEnd, now );
 	}
 
 	void End( Group group, string text, double now )
 	{
-		groups.Remove( group );
+		Stop( group );
 		if ( notes.Count >= NoteLimit ) notes.RemoveAt( 0 );
-		notes.Add( (new( group.State.Cabinets, text ), now + NoteTime) );
-		Version++;
+		notes.Add( (new( group.State.Cabinets, text ), now + NoteSeconds) );
 	}
 
-	void Reject( Group group, double now )
+	void ForgetNotesAt( int[] cabinets ) => notes.RemoveAll( n => n.Note.Cabinets.Intersect( cabinets ).Any() );
+
+	void SkipUnplayable( Group group, double now )
 	{
 		group.Queue.Reject( group.State.Track );
 		Advance( group, now, $"Skipped {group.State.Title}", "None of the tracks could play" );
 	}
 
-	Group From( int slot, int id, int epoch )
-	{
-		var group = groups.FirstOrDefault( g => g.State.Id == id );
-		return group != null && group.State.Slot == slot && group.State.Epoch == epoch ? group : null;
-	}
+	Group GroupPlayedBy( int slot, int id, int epoch ) =>
+		groups.FirstOrDefault( g => g.State.Id == id ) is { } group && group.State.Slot == slot && group.State.Epoch == epoch ? group : null;
 
-	/// <summary>The player whose track it is reached the end of it.</summary>
-	internal void Finished( int slot, int id, int epoch, double now )
+	internal void ReportEnd( int slot, int id, int epoch, bool failed, double now )
 	{
-		if ( From( slot, id, epoch ) is not { } group ) return;
-		// Something that ends at once is as good as unreadable, and must not spin through the list.
-		if ( !local && group.Frames < ShortFrames ) Reject( group, now );
+		if ( GroupPlayedBy( slot, id, epoch ) is not { } group ) return;
+		bool endedAtOnce = !isPrivate && group.Frames.PlayedTooLittle;
+		if ( failed || endedAtOnce ) SkipUnplayable( group, now );
 		else Advance( group, now, null, "Nothing else can play" );
 	}
 
-	/// <summary>The player whose track it is cannot read it.</summary>
-	internal void Failed( int slot, int id, int epoch, double now )
-	{
-		if ( From( slot, id, epoch ) is { } group ) Reject( group, now );
-	}
+	internal bool TryAdmitFrame( int slot, int id, int epoch, int sequence, byte[] block, double now ) =>
+		RadioFrameGate.IsWellFormed( sequence, block )
+			&& GroupPlayedBy( slot, id, epoch ) is { State.Paused: false } group
+			&& group.Frames.TryAdmit( sequence, now );
 
-	/// <summary>Should this frame go out? Reordered blocks are allowed, duplicates are not.</summary>
-	internal bool Frame( int slot, int id, int epoch, int sequence, byte[] block, double now )
-	{
-		if ( sequence is < 1 or > 1000000000 || !RadioAudio.Valid( block ) || From( slot, id, epoch ) is not { } group || group.State.Paused ) return false;
-		int gap = sequence - group.High;
-		if ( gap < -10 || gap <= 0 && (group.Recent & (1u << -gap)) != 0 ) return false;
-		group.Budget = Math.Min( 6, group.Budget + (float)((now - group.BudgetTime) * 24) );
-		group.BudgetTime = now;
-		if ( group.Budget < 1 ) return false;
-		group.Budget--;
-		group.LastAudio = now;
-		group.Frames++;
-		if ( gap > 0 )
-		{
-			group.Recent = gap > 10 ? 1u : (group.Recent << gap) | 1u;
-			group.High = sequence;
-		}
-		else group.Recent |= 1u << -gap;
-		return true;
-	}
-
-	/// <summary>Drop cabinets that were removed and tracks whose owner went quiet.</summary>
 	internal void Tick( double now )
 	{
-		if ( notes.RemoveAll( n => n.Until < now ) > 0 ) Version++;
+		if ( notes.RemoveAll( n => n.ExpiresAt < now ) > 0 ) Version++;
 		foreach ( var group in groups.ToArray() )
 		{
-			if ( group.State.Cabinets.Any( c => where( c ) == null ) )
-			{
-				group.State = group.State with { Cabinets = group.State.Cabinets.Where( c => where( c ) != null ).ToArray() };
-				if ( group.State.Cabinets.Length == 0 ) groups.Remove( group );
-				Version++;
-			}
-			if ( !local && group.State.Cabinets.Length > 0 && !group.State.Paused &&
-				now - group.LastAudio > (group.Frames == 0 ? LoadLimit : StallLimit) ) Reject( group, now );
+			DropMissingCabinets( group );
+			bool expectsFrames = !isPrivate && group.State.Cabinets.Length > 0 && !group.State.Paused;
+			if ( expectsFrames && group.Frames.HasTimedOut( now ) ) SkipUnplayable( group, now );
 		}
 	}
 
-	/// <summary>A newly placed boombox joins the nearest group that is playing.</summary>
-	internal void Attach( int cabinet )
+	void DropMissingCabinets( Group group )
 	{
-		if ( where( cabinet ) != null && Holding( cabinet ) == null && Nearest( cabinet, true ) is { } group ) Add( group, cabinet );
+		if ( group.State.Cabinets.All( Exists ) ) return;
+		Change( group, group.State with { Cabinets = group.State.Cabinets.Where( Exists ).ToArray() } );
+		if ( group.State.Cabinets.Length == 0 ) groups.Remove( group );
 	}
 
-	void Add( Group group, int cabinet )
+	internal void JoinNearestPlaying( int cabinet )
 	{
-		group.State = group.State with { Cabinets = group.State.Cabinets.Append( cabinet ).ToArray() };
-		notes.RemoveAll( n => n.Note.Cabinets.Contains( cabinet ) );
-		Version++;
+		if ( !Exists( cabinet ) || GroupAt( cabinet ) != null ) return;
+		if ( NearestWithRoom( groups.Where( g => !g.State.Paused ), cabinet ) is { } group ) AddSpeaker( group, cabinet );
 	}
 
-	/// <summary>Let a private group cover the same cabinets as the lobby's.</summary>
-	internal void Cover( int cabinet, int[] cabinets )
+	internal void Cover( int cabinet, int[] otherCabinets )
 	{
-		if ( Holding( cabinet ) is not { } group ) return;
-		foreach ( int other in cabinets )
-			if ( group.State.Cabinets.Length < SpeakerLimit && Holding( other ) == null && where( other ) != null ) Add( group, other );
+		if ( GroupAt( cabinet ) is not { } group ) return;
+		foreach ( int other in otherCabinets )
+			if ( group.State.HasRoom && GroupAt( other ) == null && Exists( other ) ) AddSpeaker( group, other );
 	}
 
-	Group Nearest( int cabinet, bool playing )
+	void AddSpeaker( Group group, int cabinet )
 	{
-		var near = Nearest( State.Groups, cabinet, where, playing ).Group;
-		return near == null ? null : groups.First( g => g.State.Id == near.Id );
+		Change( group, group.State with { Cabinets = group.State.Cabinets.Append( cabinet ).ToArray() } );
+		ForgetNotesAt( new[] { cabinet } );
 	}
 
-	/// <summary>The closest group with room for one more, by its closest speaker.</summary>
-	internal static (RadioGroup Group, float Distance) Nearest( IEnumerable<RadioGroup> groups, int cabinet, Func<int, Vector3?> where, bool playing )
+	Group NearestWithRoom( IEnumerable<Group> candidates, int cabinet )
+	{
+		var nearest = NearestWithRoom( candidates.Select( g => g.State ), cabinet, positionOf ).Group;
+		return nearest == null ? null : groups.First( g => g.State.Id == nearest.Id );
+	}
+
+	internal static float DistanceSquaredToPlaying( IEnumerable<RadioGroup> groups, int cabinet, Func<int, Vector3?> positionOf ) =>
+		NearestWithRoom( groups.Where( g => !g.Paused ), cabinet, positionOf ).DistanceSquared;
+
+	static (RadioGroup Group, float DistanceSquared) NearestWithRoom( IEnumerable<RadioGroup> groups, int cabinet, Func<int, Vector3?> positionOf )
 	{
 		RadioGroup nearest = null;
-		float best = float.MaxValue;
-		if ( where( cabinet ) is not { } at ) return (null, best);
-		foreach ( var group in groups )
-		{
-			if ( playing && group.Paused || group.Cabinets.Length >= SpeakerLimit ) continue;
-			foreach ( int other in group.Cabinets )
+		float shortest = float.MaxValue;
+		if ( positionOf( cabinet ) is not { } position ) return (null, shortest);
+		foreach ( var group in groups.Where( g => g.HasRoom ) )
+			foreach ( int speaker in group.Cabinets )
 			{
-				if ( where( other ) is not { } point ) continue;
-				float distance = (point - at).LengthSquared;
-				if ( distance >= best ) continue;
-				best = distance;
+				if ( positionOf( speaker ) is not { } speakerPosition ) continue;
+				float distanceSquared = (speakerPosition - position).LengthSquared;
+				if ( distanceSquared >= shortest ) continue;
+				shortest = distanceSquared;
 				nearest = group;
 			}
-		}
-		return (nearest, best);
+		return (nearest, shortest);
 	}
 }

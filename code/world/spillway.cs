@@ -1,202 +1,234 @@
 namespace Overshoot;
 
-/// <summary>Spillway: concrete terraces with a winding channel below, a high line of surf banks above and one road back up.</summary>
 internal static class Spillway
 {
-	const float Water = -60, Top = 900, Basin = 100;
-	const float ChannelHalf = 210;
-	static readonly (float X, float Z)[] Steps = { (-3200, 700), (-800, 500), (1600, 300), (3900, Basin) };
+	const float TopLevel = 900, BasinLevel = 100;
+	const float ChannelHalfWidth = 210, ChannelWallWidth = 330;
+	const float RidgeStartX = -560, RidgeEndX = 4000, RidgeY = 2600, RidgeHalfWidth = 330;
+	const float RidgeStartHeight = 770, RidgeEndHeight = BasinLevel + 20;
+	const float BenchEndX = RidgeStartX - 30;
+	const float QuayWallWidth = 120, QuayDepth = 40;
+	const float SpawnX = -4900;
 
-	/// <summary>Low route. S-bends that always stay under the terraces.</summary>
-	static readonly Trail Channel = new( false, 14,
-		new( -4500, 0, Top ), new( -4000, 80, 850 ), new( -3150, 500, 620 ), new( -2500, 660, 565 ), new( -1750, 460, 505 ), new( -850, -100, 420 ), new( 0, -560, 345 ), new( 650, -680, 290 ),
-		new( 1300, -540, 240 ), new( 2100, -120, 190 ), new( 3000, 160, 140 ), new( 4000, 60, Basin ), new( 4900, -100, Basin ) );
-	/// <summary>High route. A level bench, then a ridge that carries the surf banks down.</summary>
-	static readonly Trail Bench = new( false, 20, new( -4700, 200, Top ), new( -4100, 1300, Top ), new( -3000, 2350, Top ), new( -1900, 2600, Top ), new( -600, 2600, Top ) );
-	const float RidgeX = -560, RidgeEnd = 4000, RidgeY = 2600, RidgeTop = 770;
-	/// <summary>Back to the start along the south side.</summary>
-	static readonly Trail Back = new( false, 40,
-		new( 4900, -100, Basin ), new( 5450, -1500, Basin ), new( 5150, -3300, Basin ), new( 4000, -4350, 160 ), new( 2000, -4500, 330 ), new( 0, -4450, 500 ),
-		new( -2000, -4500, 670 ), new( -4000, -4350, 840 ), new( -5300, -3300, Top ), new( -5650, -1500, Top ), new( -5000, 0, Top ) );
+	static readonly (float X, float Height)[] TerraceSteps = { (-3200, 700), (-800, 500), (1600, 300), (3900, BasinLevel) };
 
-	static float Coast( float x, float y ) => Shape.Box( x, y, 6950, 6300, 900 ) + 60 * Shape.Noise( x / 1100, y / 1100, 41 );
+	static readonly Trail Channel = Trail.Open( 14,
+		new( -4500, 0, TopLevel ), new( -4000, 80, 850 ), new( -3150, 500, 620 ), new( -2500, 660, 565 ), new( -1750, 460, 505 ), new( -850, -100, 420 ), new( 0, -560, 345 ), new( 650, -680, 290 ),
+		new( 1300, -540, 240 ), new( 2100, -120, 190 ), new( 3000, 160, 140 ), new( 4000, 60, BasinLevel ), new( 4900, -100, BasinLevel ) );
+	static readonly Trail Bench = Trail.Open( 20,
+		new( -4700, 200, TopLevel ), new( -4100, 1300, TopLevel ), new( -3000, 2350, TopLevel ), new( -1900, 2600, TopLevel ), new( -600, 2600, TopLevel ) );
+	static readonly Trail WayBack = Trail.Open( 40,
+		new( 4900, -100, BasinLevel ), new( 5450, -1500, BasinLevel ), new( 5150, -3300, BasinLevel ), new( 4000, -4350, 160 ), new( 2000, -4500, 330 ), new( 0, -4450, 500 ),
+		new( -2000, -4500, 670 ), new( -4000, -4350, 840 ), new( -5300, -3300, TopLevel ), new( -5650, -1500, TopLevel ), new( -5000, 0, TopLevel ) );
 
-	static float RidgeZ( float x ) => Easing.Mix( RidgeTop, Basin + 20, Math.Clamp( (x - RidgeX) / (RidgeEnd - RidgeX), 0, 1 ) );
+	static float SignedDistanceToCoast( float x, float y ) => Shape.SignedDistanceToBox( x, y, 6950, 6300, 900 ) + 60 * Shape.Noise( x / 1100, y / 1100, 41 );
 
-	static float Terrace( float x, float y )
+	static float RidgeHeight( float x ) =>
+		Easing.Mix( RidgeStartHeight, RidgeEndHeight, Math.Clamp( (x - RidgeStartX) / (RidgeEndX - RidgeStartX), 0, 1 ) );
+
+	static float TerraceHeight( float x, float y )
 	{
-		float z = Top, was = Top;
-		foreach ( var (at, next) in Steps )
+		float height = TopLevel, levelAbove = TopLevel;
+		int bay = (int)MathF.Floor( y / 1200 );
+		foreach ( var (stepX, levelBelow) in TerraceSteps )
 		{
-			// Each wall steps in and out by whole bays, like a poured retaining wall.
-			float bay = MathF.Floor( y / 1200 );
-			float line = at + (Shape.Roll( (int)bay, (int)at, 42 ) > .5f ? 200 : 0) * (MathF.Abs( y ) > 1500 ? 1 : 0);
-			z += (next - was) * Math.Clamp( (x - line) / 100, 0, 1 );
-			was = next;
+			bool isSetBack = MathF.Abs( y ) > 1500 && Shape.ZeroToOne( bay, (int)stepX, 42 ) > .5f;
+			float wallX = stepX + (isSetBack ? 200 : 0);
+			height += (levelBelow - levelAbove) * Math.Clamp( (x - wallX) / 100, 0, 1 );
+			levelAbove = levelBelow;
 		}
-		return z;
+		return height;
 	}
 
 	static float Height( float x, float y )
 	{
-		float d = Coast( x, y );
-		float h = Terrace( x, y );
-		// Green hills close the north side.
-		h += Easing.SmoothStep( 3700, 5300, y ) * (260 + 240 * Shape.Noise( x / 1100, y / 900, 43 ));
-		if ( y > 1000 && x > RidgeX - 400 )
-		{
-			float beside = MathF.Abs( y - RidgeY ), end = MathF.Max( 0, MathF.Max( RidgeX - x, x - RidgeEnd ) );
-			float off = Shape.Length( MathF.Max( 0, beside - 330 ), end );
-			if ( x >= RidgeX - 30 ) h = MathF.Max( h, Easing.Mix( RidgeZ( x ), h, Easing.SmoothStep( 0, 330, off ) ) );
-			if ( x >= RidgeX - 30 && beside < 330 ) h = RidgeZ( x );
-		}
-		if ( x < RidgeX - 30 ) h = Bench.Grade( h, x, y, 260, 330 );
-		h = Back.Grade( h, x, y, 260, 420 );
-		var (off2, z, _) = Channel.Nearest( x, y );
-		if ( off2 < ChannelHalf + 330 )
-		{
-			// Curved sides: flat floor, then a wall that steepens like a half pipe.
-			float t = Math.Clamp( (off2 - ChannelHalf) / 330, 0, 1 );
-			h = Easing.Mix( z, h, t * t * (1.6f - .6f * t) );
-		}
-		// The quay: a straight drop into the sea.
-		if ( d > 0 ) h = d < 120 ? Easing.Mix( h, Water - 40, d / 120 ) : Water - 40 - (d - 120) * .6f;
-		return h;
+		float northernHills = Easing.SmoothStep( 3700, 5300, y ) * (260 + 240 * Shape.Noise( x / 1100, y / 900, 43 ));
+		float height = TerraceHeight( x, y ) + northernHills;
+		if ( x < BenchEndX ) height = Bench.LevelGround( height, x, y, 260, 330 );
+		else if ( y > 1000 ) height = RaiseRidge( height, x, y );
+		height = WayBack.LevelGround( height, x, y, 260, 420 );
+		height = CutChannel( height, x, y );
+		return DropAtQuay( height, SignedDistanceToCoast( x, y ) );
 	}
 
-	static float OnRoad( Vector3 p ) => MathF.Min( Back.Nearest( p.x, p.y ).Distance - 230, p.x < RidgeX + 20 ? Bench.Nearest( p.x, p.y ).Distance - 210 : 1000 );
-	static float OnChannel( Vector3 p ) => Channel.Nearest( p.x, p.y ).Distance - ChannelHalf - 10;
-
-	static Color32 Concrete( Vector3 p, Vector3 n )
+	static float RaiseRidge( float ground, float x, float y )
 	{
-		if ( n.z < .8f ) return Paint.Of( Vector3.Lerp( new( 110, 130, 140 ), new( 72, 92, 106 ), Easing.SmoothStep( .8f, .4f, n.z ) ) );
-		bool green = p.y > 3650 + 260 * Shape.Noise( p.x / 700, 3, 44 ) || Shape.Noise( p.x / 1300, p.y / 1300, 45 ) > .34f && MathF.Abs( p.y ) > 1500;
-		if ( green || Coast( p.x, p.y ) > -520 && Coast( p.x, p.y ) < -160 ) return Paint.Meadow( p, n );
-		return n.z < .985f ? new Color32( 132, 142, 142, 255 ) : Paint.Slabs( p, Paint.Of( Vector3.Lerp( new( 116, 132, 138 ), new( 168, 158, 134 ), Easing.SmoothStep( 100, 850, p.z ) ) ), 600 );
+		float ridge = RidgeHeight( x ), fromCrest = MathF.Abs( y - RidgeY );
+		if ( fromCrest < RidgeHalfWidth ) return ridge;
+		float beyondEnds = MathF.Max( 0, MathF.Max( RidgeStartX - x, x - RidgeEndX ) );
+		float distance = Shape.Length( MathF.Max( 0, fromCrest - RidgeHalfWidth ), beyondEnds );
+		return MathF.Max( ground, Easing.Mix( ridge, ground, Easing.SmoothStep( 0, 330, distance ) ) );
 	}
 
-	const float SpawnX = -4900;
+	static float CutChannel( float ground, float x, float y )
+	{
+		var (distance, floor) = Channel.Nearest( x, y );
+		if ( distance >= ChannelHalfWidth + ChannelWallWidth ) return ground;
+		float share = Math.Clamp( (distance - ChannelHalfWidth) / ChannelWallWidth, 0, 1 );
+		float halfPipe = share * share * (1.6f - .6f * share);
+		return Easing.Mix( floor, ground, halfPipe );
+	}
+
+	static float DropAtQuay( float ground, float coast )
+	{
+		const float quayFoot = Shape.SeaLevel - QuayDepth;
+		if ( coast <= 0 ) return ground;
+		return coast < QuayWallWidth ? Easing.Mix( ground, quayFoot, coast / QuayWallWidth ) : quayFoot - (coast - QuayWallWidth) * .6f;
+	}
+
+	static float SignedDistanceToRoads( Vector3 position )
+	{
+		float wayBack = WayBack.DistanceTo( position.x, position.y ) - 230;
+		float bench = position.x < RidgeStartX + 20 ? Bench.DistanceTo( position.x, position.y ) - 210 : Coat.FarOutside;
+		return MathF.Min( wayBack, bench );
+	}
+
+	static float SignedDistanceToChannel( Vector3 position ) => Channel.DistanceTo( position.x, position.y ) - ChannelHalfWidth - 10;
+
+	static Color32 ConcreteAndGreen( Vector3 position, Vector3 normal )
+	{
+		if ( normal.z < .8f ) return Paint.Opaque( Vector3.Lerp( new( 110, 130, 140 ), new( 72, 92, 106 ), Easing.SmoothStep( .8f, .4f, normal.z ) ) );
+		if ( IsGreen( position ) ) return Paint.Meadow( position, normal );
+		if ( normal.z < .985f ) return new Color32( 132, 142, 142, 255 );
+		var concrete = Vector3.Lerp( new( 116, 132, 138 ), new( 168, 158, 134 ), Easing.SmoothStep( 100, 850, position.z ) );
+		return Paint.Slabs( position, Paint.Opaque( concrete ), 600 );
+	}
+
+	static bool IsGreen( Vector3 position )
+	{
+		bool isOnNorthernHills = position.y > 3650 + 260 * Shape.Noise( position.x / 700, 3, 44 );
+		bool isOvergrown = MathF.Abs( position.y ) > 1500 && Shape.Noise( position.x / 1300, position.y / 1300, 45 ) > .34f;
+		bool isAlongQuay = SignedDistanceToCoast( position.x, position.y ) is > -520 and < -160;
+		return isOnNorthernHills || isOvergrown || isAlongQuay;
+	}
 
 	static IEnumerable<Piece> Starter( Ground ground )
 	{
-		var kit = new Parts( ground );
-		kit.Lay( PieceKind.Boombox, SpawnX + 130, 200, 215 );
-		void Along( Trail trail, float at, int count, PieceKind kind = PieceKind.BoostStrip )
-		{
-			for ( int i = 0; i < count; i++ )
-			{
-				var (p, yaw) = trail.At( at + i * 106 );
-				kit.Lay( kind, p.x, p.y, yaw );
-			}
-		}
-		// Low route: speed at the top and between the bends.
-		Along( Channel, 380, 1 );
-		Along( Channel, 7000, 2 );
-
-		// High route: along the bench, off the end and onto the banks.
-		Along( Bench, 2300, 2 );
-		Along( Bench, Bench.Length - 700, 3 );
-		foreach ( int side in new[] { -60, 0, 60 } ) kit.Lay( PieceKind.JumpPad, RidgeX - 120, RidgeY + side, 0 );
-		var fall = MathF.Atan( (RidgeTop - Basin - 20) / (RidgeEnd - RidgeX) ) * 180 / MathF.PI;
-		void Banks( float from, int count, bool left )
-		{
-			// The face runs downhill with the ridge, so a rider keeps gaining speed. Sections meet end to end.
-			var ahead = Rotation.FromPitch( fall );
-			var turn = ahead * Rotation.FromYaw( left ? 90 : -90 );
-			var step = ahead.Forward * 400;
-			float y = RidgeY + (left ? 150 : -150);
-			var at = new Vector3( from + step.x / 2, y, RidgeZ( from + step.x / 2 ) );
-			for ( int i = 0; i < count; i++ ) kit.Add( PieceKind.SurfBank, at + step * i, turn );
-		}
-		Banks( RidgeX + 260, 5, true );
-		Banks( RidgeX + 2560, 4, false );
-
-		// Climb back: a strip whenever the last one has worn off.
-		foreach ( float at in new[] { 4600f, 6900, 9200 } ) Along( Back, at, 1 );
-		// Drop-in between terraces for building ideas: a ramp, a pad and a landing deck.
-		kit.Strips( -2350, -2800, 0, 2 );
-		foreach ( int side in new[] { -50, 50 } ) kit.Add( PieceKind.LongRamp, new( -2025, -2800 + side, 700 ) );
-		var deck = kit.Platform( -1950, -2900, 1, 1, 700, 775 );
-		kit.Add( PieceKind.JumpPad, new( -1920, -2800, 775 ), 0, deck[0] );
-		return kit.List;
+		var parts = new Parts( ground );
+		parts.AddOnGround( PieceKind.Boombox, SpawnX + 130, 200, 215 );
+		parts.AddStripsAlong( Channel, 380, 1 );
+		parts.AddStripsAlong( Channel, 7000, 2 );
+		AddHighRoute( parts );
+		foreach ( float distance in new[] { 4600f, 6900, 9200 } ) parts.AddStripsAlong( WayBack, distance, 1 );
+		AddTerraceJump( parts );
+		return parts.Pieces;
 	}
 
-	static Vector3[] Walk( Trail t, float from, float to )
+	static void AddHighRoute( Parts parts )
 	{
-		var list = new List<Vector3>();
-		for ( float d = from; d < to; d += 150 ) list.Add( t.At( d ).Point );
-		list.Add( t.At( to ).Point );
-		return list.ToArray();
+		parts.AddStripsAlong( Bench, 2300, 2 );
+		parts.AddStripsAlong( Bench, Bench.Length - 700, 3 );
+		foreach ( int offset in Parts.PadRowOffsets ) parts.AddOnGround( PieceKind.JumpPad, RidgeStartX - 120, RidgeY + offset, 0 );
+		AddSurfBanks( parts, RidgeStartX + 260, 5, 150, 90 );
+		AddSurfBanks( parts, RidgeStartX + 2560, 4, -150, -90 );
 	}
 
-	static Route[] Routes( Ground ground ) => new[]
+	static void AddSurfBanks( Parts parts, float startX, int count, float offsetFromCrest, float yaw )
 	{
-		new Route( "Low route", Walk( Channel, 100, Channel.Length ) ),
-		new Route( "High route", Walk( Bench, 100, Bench.Length ).Append( new Vector3( RidgeX + 260, RidgeY + 110, RidgeTop ) ).Append( new Vector3( RidgeX + 2300, RidgeY, 500 ) )
-			.Append( new Vector3( RidgeEnd + 500, RidgeY, Basin ) ).ToArray(), true ),
-		new Route( "Way back", Walk( Back, 0, Back.Length ) )
-	};
+		float ridgePitch = MathF.Atan( (RidgeStartHeight - RidgeEndHeight) / (RidgeEndX - RidgeStartX) ) * 180 / MathF.PI;
+		var downhill = Rotation.FromPitch( ridgePitch );
+		var step = downhill.Forward * PieceInfo.Of( PieceKind.SurfBank ).Size.y;
+		float firstX = startX + step.x / 2;
+		var first = new Vector3( firstX, RidgeY + offsetFromCrest, RidgeHeight( firstX ) );
+		for ( int i = 0; i < count; i++ ) parts.Add( PieceKind.SurfBank, first + step * i, downhill * Rotation.FromYaw( yaw ) );
+	}
+
+	static void AddTerraceJump( Parts parts )
+	{
+		parts.AddStrips( -2350, -2800, 0, 2 );
+		foreach ( int offset in new[] { -50, 50 } ) parts.Add( PieceKind.LongRamp, new( -2025, -2800 + offset, 700 ) );
+		var platform = parts.AddPlatform( -1950, -2900, 1, 1, 700, 775 );
+		parts.Add( PieceKind.JumpPad, new( -1920, -2800, 775 ), 0, platform.DeckAt( 0, 0 ) );
+	}
+
+	static Route[] Routes( Ground ground )
+	{
+		var downTheBanks = new Vector3[] { new( RidgeStartX + 260, RidgeY + 110, RidgeStartHeight ), new( RidgeStartX + 2300, RidgeY, 500 ), new( RidgeEndX + 500, RidgeY, BasinLevel ) };
+		return new[]
+		{
+			new Route( "Low route", Channel.PointsBetween( 100, Channel.Length ) ),
+			new Route( "High route", Bench.PointsBetween( 100, Bench.Length ).Concat( downTheBanks ).ToArray(), IsSurf: true ),
+			new Route( "Way back", WayBack.PointsBetween( 0, WayBack.Length ) )
+		};
+	}
+
+	static bool IsReservedForBuilding( float x, float y )
+	{
+		float coast = SignedDistanceToCoast( x, y );
+		return coast > -120 || y < 3500 && coast < -560;
+	}
 
 	static IEnumerable<SceneryItem> Plant( Ground ground )
 	{
-		var grove = new Planter( Look, ground, 6307, ( x, y ) => Coast( x, y ) > -120 || y < 3500 && Coast( x, y ) < -560 );
-		grove.Plant( "harbor_beacon", 5900, 4900, 1, 230, 230, true );
-		// Work lights mark the edges of the channel and the way back.
-		for ( int i = 0; i < 16; i++ )
-		{
-			var (p, yaw) = Channel.At( 700 + i * 560 );
-			var side = Rotation.FromYaw( yaw ).Left * (i % 2 == 0 ? 640 : -640);
-			grove.Plant( "work_lamp", p.x + side.x, p.y + side.y, 1, yaw + (i % 2 == 0 ? -90 : 90), 0 );
-		}
-		for ( int i = 0; i < 13; i++ )
-		{
-			var (p, yaw) = Back.At( 900 + i * 1080 );
-			var side = Rotation.FromYaw( yaw ).Left * -330;
-			grove.Plant( "work_lamp", p.x + side.x, p.y + side.y, 1, yaw + 90, 0 );
-		}
-		for ( int i = 0; i < 74; i++ ) grove.Stand( grove.Dice.Range( -6500, 6400 ), grove.Dice.Range( 3750, 5900 ), 380, 5 + grove.Dice.Pick( 4 ), grove.Dice.Pick( 5 ) == 0, 2 );
-		// A thin green belt along the quay.
-		for ( int i = 0; i < 70; i++ )
-		{
-			float t = grove.Dice.Range( -1, 1 );
-			var (x, y) = grove.Dice.Pick( 3 ) switch { 0 => (-6600f, t * 5600), 1 => (6600f, t * 5600), _ => (t * 6300, -5950f) };
-			grove.Stand( x, y, 260, 2 + grove.Dice.Pick( 3 ), grove.Dice.Pick( 3 ) == 0, 2 );
-		}
-		grove.Float( "coastal_freighter", 9300, -1800, 84 );
-		foreach ( var (x, y) in new[] { (7900f, 1600f), (7900, -3900), (2300, -7300), (-2700, -7300) } ) grove.Float( "bell_buoy", x, y, x );
-		return grove.List;
+		var planter = new Planter( Look, ground, 6307, IsReservedForBuilding );
+		planter.Plant( SceneryModel.HarborBeacon, 5900, 4900, 230 );
+		PlantLamps( planter );
+		PlantNorthernHills( planter );
+		PlantQuayside( planter );
+		planter.Float( SceneryModel.CoastalFreighter, 9300, -1800, 84 );
+		foreach ( var (x, y) in new[] { (7900f, 1600f), (7900, -3900), (2300, -7300), (-2700, -7300) } ) planter.Float( SceneryModel.BellBuoy, x, y, x );
+		return planter.Items;
 	}
 
-	static Marking[] Lines()
+	static void PlantLamps( Planter planter )
 	{
-		var list = new List<Marking>();
-		var amber = new Color32( 208, 146, 58, 255 );
-		for ( float d = 500; d < Back.Length - 300; d += 300 )
+		void PlantBeside( Trail trail, float distance, float offsetToLeft )
 		{
-			var (p, yaw) = Back.At( d );
-			list.Add( new( new( p.x, p.y ), new( 60, 6 ), yaw, Paint.Ivory ) );
+			var (point, yaw) = trail.At( distance );
+			var position = point + Rotation.FromYaw( yaw ).Left * offsetToLeft;
+			planter.PlantIfClear( SceneryModel.WorkLamp, position.x, position.y, yaw + (offsetToLeft > 0 ? -90 : 90), routeClearance: 0 );
 		}
-		// Amber edge at the lip of the bench, so the drop reads from far away.
-		for ( int i = -4; i <= 4; i++ ) list.Add( new( new( RidgeX - 66, RidgeY + i * 48 ), new( 18, 15 ), 0, amber ) );
-		for ( int i = -3; i <= 3; i++ ) list.Add( new( new( SpawnX + 330, i * 60 ), new( 60, 14 ), 0, Paint.Ivory ) );
-		return list.ToArray();
+		for ( int i = 0; i < 16; i++ ) PlantBeside( Channel, 700 + i * 560, i % 2 == 0 ? 640 : -640 );
+		for ( int i = 0; i < 13; i++ ) PlantBeside( WayBack, 900 + i * 1080, -330 );
+	}
+
+	static void PlantNorthernHills( Planter planter )
+	{
+		var dice = planter.Dice;
+		for ( int i = 0; i < 74; i++ )
+			planter.PlantCluster( dice.Range( -6500, 6400 ), dice.Range( 3750, 5900 ), 380, 5 + dice.Pick( 4 ), dice.OneIn( 5 ), 2 );
+	}
+
+	static void PlantQuayside( Planter planter )
+	{
+		var dice = planter.Dice;
+		for ( int i = 0; i < 70; i++ )
+		{
+			float along = dice.Range( -1, 1 );
+			var (x, y) = dice.Pick( 3 ) switch { 0 => (-6600f, along * 5600), 1 => (6600f, along * 5600), _ => (along * 6300, -5950f) };
+			planter.PlantCluster( x, y, 260, 2 + dice.Pick( 3 ), dice.OneIn( 3 ), 2 );
+		}
+	}
+
+	static IEnumerable<Marking> WayBackCentreLine()
+	{
+		for ( float distance = 500; distance < WayBack.Length - 300; distance += 300 )
+		{
+			var (point, yaw) = WayBack.At( distance );
+			yield return new( new( point.x, point.y ), new( 60, 6 ), yaw, Paint.Ivory );
+		}
+	}
+
+	static IEnumerable<Marking> BenchEdgeWarning()
+	{
+		for ( int i = -4; i <= 4; i++ ) yield return new( new( RidgeStartX - 66, RidgeY + i * 48 ), new( 18, 15 ), 0, new Color32( 208, 146, 58, 255 ) );
 	}
 
 	public static WorldLook Look { get; } = new()
 	{
 		Preset = new()
 		{
-			Key = "spillway", Name = "Spillway", Cells = 160, Height = Height, Water = Water, KillZ = -300,
-			Spawn = new( SpawnX, 0, Top + 1 ), Starter = Starter, Plant = Plant
+			Key = "spillway", Name = "Spillway", Cells = 160, Height = Height, Water = Shape.SeaLevel, KillZ = -300,
+			Spawn = new( SpawnX, 0, TopLevel + 1 ), StarterPieces = Starter, PlaceScenery = Plant
 		},
-		Ground = Concrete,
-		Coats = new Coat[]
+		Ground = ConcreteAndGreen,
+		CoatsFromTopDown = new Coat[]
 		{
-			new( OnChannel, ( p, n ) => Paint.Slabs( p, new( 170, 161, 137, 255 ), 300 ) ),
-			new( OnRoad, ( p, n ) => Paint.Slabs( p, new( 88, 106, 116, 255 ), 500 ) )
+			new( SignedDistanceToChannel, ( position, normal ) => Paint.Slabs( position, new( 170, 161, 137, 255 ), 300 ) ),
+			new( SignedDistanceToRoads, ( position, normal ) => Paint.Slabs( position, new( 88, 106, 116, 255 ), 500 ) )
 		},
-		Markings = Lines(), Routes = Routes, Islands = .3f,
+		Markings = WayBackCentreLine().Concat( BenchEdgeWarning() ).Concat( Marking.StartLine( SpawnX + 330, 0 ) ).ToArray(), Routes = Routes, DistantIslandChance = .3f,
 		Menu = new( new( -300, 500, 330 ), 5000, 1150, -24, 60 ),
-		Sky = new() { Horizon = new( 230, 188, 138, 255 ), Low = new( 138, 180, 188, 255 ), Mid = new( 88, 152, 186, 255 ), Sun = Rotation.From( 38, 142, 0 ), Light = new Color( 1, .81f, .59f ) * 1.5f }
+		Sky = new() { Horizon = new( 230, 188, 138, 255 ), Low = new( 138, 180, 188, 255 ), Mid = new( 88, 152, 186, 255 ), SunlightDirection = Rotation.From( 38, 142, 0 ), Sunlight = new Color( 1, .81f, .59f ) * 1.5f }
 	};
 }

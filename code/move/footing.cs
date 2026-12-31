@@ -25,13 +25,13 @@ public sealed class Footing
 		|| course.Preset.Water is float seaLevel && feet.z < seaLevel - FallDepthUnderSea + margin;
 
 	public bool IsSunkIntoGround( Vector3 feet, float minDepth ) =>
-		course.Ground.Solid( feet ) && feet.z < course.Ground.HeightAt( feet ) - minDepth;
+		course.Ground.IsSolid( feet ) && feet.z < course.Ground.HeightAt( feet ) - minDepth;
 
 	public bool IsNearPad( Vector3 feet )
 	{
 		var box = StandingRoom.RoomyBody.Translate( feet );
 		var surroundings = new BBox( box.Mins - PadClearance, box.Maxs + PadClearance );
-		return course.Near( surroundings ).Any( piece => piece.Info.Pad );
+		return course.Near( surroundings ).Any( piece => piece.Info.IsPad );
 	}
 
 	public Vector3? FindRoomBelow( Vector3 point, float searchUp, float searchDown ) =>

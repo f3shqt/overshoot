@@ -1,20 +1,17 @@
 namespace Overshoot;
 
-/// <summary>Sits on the root of every placed part and names its record.</summary>
 public sealed class PieceTag : Component { public int Piece { get; set; } }
 
-/// <summary>Keeps one local object per record and follows <see cref="Course.Applied"/>. It does no work between edits.</summary>
 public sealed class CourseView : Component
 {
+	readonly record struct PlacedPiece( GameObject Object, PieceKind Kind );
+
 	public static CourseView Current { get; private set; }
 	public Course Course { get; private set; }
-	/// <summary>Every part exists and is solid. Setup builds the whole course before it returns, so nobody can fall through.</summary>
-	public bool Ready { get; private set; }
 
-	readonly Dictionary<int, GameObject> objects = new();
-	readonly Dictionary<int, PieceKind> kinds = new();
-	readonly Dictionary<int, GameObject> marks = new();
-	readonly HashSet<int> chosen = new();
+	readonly Dictionary<int, PlacedPiece> placed = new();
+	readonly Dictionary<int, GameObject> outlines = new();
+	readonly HashSet<int> highlighted = new();
 
 	public void Setup( Course course )
 	{
@@ -23,82 +20,75 @@ public sealed class CourseView : Component
 		Course = course;
 		if ( course == null ) return;
 		PieceArt.Warm();
-		foreach ( var piece in course.Pieces.Values ) Put( piece );
+		foreach ( var piece in course.Pieces.Values ) AddOrMove( piece );
 		course.Applied += Follow;
-		Ready = true;
 	}
 
-	public GameObject ObjectOf( int id ) => objects.TryGetValue( id, out var go ) && go.IsValid() ? go : null;
+	public GameObject ObjectOf( int id ) => placed.TryGetValue( id, out var piece ) && piece.Object.IsValid() ? piece.Object : null;
 
-	/// <summary>The record a trace hit belongs to, or 0.</summary>
 	public static int PieceOf( GameObject hit ) => hit.IsValid() ? hit.Components.GetInAncestorsOrSelf<PieceTag>()?.Piece ?? 0 : 0;
 
-	/// <summary>Outline exactly these parts. The set is remembered, so a part that moves keeps its outline.</summary>
 	public void Highlight( IEnumerable<int> ids )
 	{
-		var next = ids == null ? new HashSet<int>() : ids.ToHashSet();
-		if ( next.SetEquals( chosen ) ) return;
-		foreach ( int id in chosen )
-			if ( !next.Contains( id ) ) Unmark( id );
-		chosen.Clear();
-		chosen.UnionWith( next );
-		foreach ( int id in chosen ) Mark( id );
+		var wanted = ids == null ? new HashSet<int>() : ids.ToHashSet();
+		if ( wanted.SetEquals( highlighted ) ) return;
+		foreach ( int id in highlighted )
+			if ( !wanted.Contains( id ) ) RemoveOutline( id );
+		highlighted.Clear();
+		highlighted.UnionWith( wanted );
+		foreach ( int id in highlighted ) AddOutline( id );
 	}
 
 	void Follow( Change change )
 	{
-		var stays = change.Added.Select( p => p.Id ).ToHashSet();
+		var addedIds = change.Added.Select( piece => piece.Id ).ToHashSet();
 		foreach ( var piece in change.Removed )
-			if ( !stays.Contains( piece.Id ) ) Drop( piece.Id );
-		foreach ( var piece in change.Added ) Put( piece );
+			if ( !addedIds.Contains( piece.Id ) ) Remove( piece.Id );
+		foreach ( var piece in change.Added ) AddOrMove( piece );
 	}
 
-	void Put( Piece piece )
+	void AddOrMove( Piece piece )
 	{
-		// A moved part keeps its object, and with it the speaker and anything else that found it. Static
-		// colliders take the new pose at once.
-		if ( objects.TryGetValue( piece.Id, out var go ) && go.IsValid() && kinds[piece.Id] == piece.Kind )
+		// A moved part keeps its object, and with it the speaker and anything else that found it.
+		if ( ObjectOf( piece.Id ) is { } existing && placed[piece.Id].Kind == piece.Kind )
 		{
-			go.LocalTransform = piece.Pose;
-			go.Transform.ClearInterpolation();
+			existing.LocalTransform = piece.Pose;
+			existing.Transform.ClearInterpolation();
 			return;
 		}
-		Drop( piece.Id );
-		objects[piece.Id] = PieceArt.Build( GameObject, piece );
-		kinds[piece.Id] = piece.Kind;
-		if ( chosen.Contains( piece.Id ) ) Mark( piece.Id );
+		Remove( piece.Id );
+		placed[piece.Id] = new( PieceArt.Build( GameObject, piece ), piece.Kind );
+		if ( highlighted.Contains( piece.Id ) ) AddOutline( piece.Id );
 	}
 
-	void Drop( int id )
+	void Remove( int id )
 	{
-		Unmark( id );
-		kinds.Remove( id );
-		if ( !objects.Remove( id, out var go ) || !go.IsValid() ) return;
+		RemoveOutline( id );
+		if ( !placed.Remove( id, out var piece ) || !piece.Object.IsValid() ) return;
 		// Destroy waits for the end of the frame. Disabling takes the collision away now.
-		go.Enabled = false;
-		go.Destroy();
+		piece.Object.Enabled = false;
+		piece.Object.Destroy();
 	}
 
-	void Mark( int id )
+	void AddOutline( int id )
 	{
-		if ( marks.ContainsKey( id ) || ObjectOf( id ) is not { } go ) return;
-		var draw = PieceArt.Outline( go, kinds[id], false );
-		draw.Tint = PieceGhost.Lines( GhostLook.Selected );
-		marks[id] = draw.GameObject;
+		if ( outlines.ContainsKey( id ) || ObjectOf( id ) is not { } target ) return;
+		var outline = PieceArt.Outline( target, placed[id].Kind, false );
+		outline.Tint = PieceGhost.LineTint( GhostLook.Selected );
+		outlines[id] = outline.GameObject;
 	}
 
-	void Unmark( int id )
+	void RemoveOutline( int id )
 	{
-		if ( marks.Remove( id, out var mark ) && mark.IsValid() ) mark.Destroy();
+		if ( outlines.Remove( id, out var outline ) && outline.IsValid() ) outline.Destroy();
 	}
 
 	void Clear()
 	{
 		if ( Course != null ) Course.Applied -= Follow;
-		foreach ( int id in objects.Keys.ToArray() ) Drop( id );
-		chosen.Clear();
+		foreach ( int id in placed.Keys.ToArray() ) Remove( id );
+		highlighted.Clear();
 		Course = null;
-		Ready = false;
 	}
 
 	protected override void OnDestroy()

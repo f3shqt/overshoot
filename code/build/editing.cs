@@ -1,161 +1,187 @@
 namespace Overshoot;
 
+public readonly record struct CarriedPlacement( Piece[] Pieces, string Problem );
+
 /// <summary>Moving, turning and copying sets of finished parts. Always worked out from the untouched originals,
 /// so a set can be turned and stamped all day without drifting.</summary>
 public static class Editing
 {
-	public const int Limit = 256;
+	public const int MaxSelected = 256;
 
-	public static BBox Bounds( IReadOnlyList<Piece> parts )
+	const float ColumnHalfHeight = 20000;
+	const float WallNormalZ = .5f;
+	const float RoundingSlack = .01f, OnGridTolerance = .01f;
+	const float BottomLayerHeight = Placing.Grid + 1;
+
+	public static CarriedPlacement Place( Course course, IReadOnlyList<Piece> parts, Aim aim, Hand hand, IReadOnlySet<int> ignoredIds )
 	{
-		var box = Solids.Bounds( parts[0] );
-		foreach ( var p in parts )
-		{
-			var b = Solids.Bounds( p );
-			box = new BBox( Vector3.Min( box.Mins, b.Mins ), Vector3.Max( box.Maxs, b.Maxs ) );
-		}
-		return box;
+		if ( FindRoot( parts ) is not Piece root ) return PlaceLooseSet( course, parts, aim, hand.QuarterTurns, ignoredIds );
+		var spot = Placing.At( course, aim, hand with { Kind = root.Kind }, ignoredIds );
+		var target = root with { Position = spot.Piece.Position, Rotation = spot.Piece.Rotation, Mount = root.Info.IsStructure ? root.Mount : spot.Piece.Mount };
+		return new( CarryAlong( parts, root, target ), spot.Problem );
 	}
 
-	/// <summary>Quarter turns about an upright axis through the pivot.</summary>
-	public static Piece[] Turned( IReadOnlyList<Piece> parts, Vector3 pivot, int quarters )
+	public static Piece? FindRoot( IReadOnlyList<Piece> parts )
 	{
-		quarters = Placing.Wrap( quarters );
-		if ( quarters == 0 ) return parts.ToArray();
-		return parts.Select( p =>
-		{
-			int q = Placing.QuarterOf( p.Rotation );
-			var turn = q >= 0 ? Placing.Quarter( q + quarters ) : (Placing.Quarter( quarters ) * p.Rotation).Normal;
-			return p with { Position = pivot + Placing.Turn( p.Position - pivot, quarters ), Rotation = turn };
-		} ).ToArray();
-	}
-
-	public static Piece[] Shifted( IReadOnlyList<Piece> parts, Vector3 by ) => parts.Select( p => p with { Position = p.Position + by } ).ToArray();
-
-	/// <summary>Carry the whole set along with one of its parts.</summary>
-	public static Piece[] Follow( IReadOnlyList<Piece> parts, Piece root, Piece target )
-	{
-		int a = Placing.QuarterOf( root.Rotation ), b = Placing.QuarterOf( target.Rotation );
-		if ( a >= 0 && b >= 0 )
-			return Turned( parts, root.Position, b - a ).Select( p => p.Id == root.Id ? p with { Position = target.Position, Rotation = target.Rotation } : p with { Position = p.Position - root.Position + target.Position } ).ToArray();
-		var turn = target.Rotation * root.Rotation.Inverse;
-		return parts.Select( p => p.Id == root.Id ? p with { Position = target.Position, Rotation = target.Rotation }
-			: p with { Position = target.Position + turn * (p.Position - root.Position), Rotation = (turn * p.Rotation).Normal } ).ToArray();
-	}
-
-	/// <summary>The one part everything else in the set is fixed to, or null for a loose set.</summary>
-	public static Piece? Root( IReadOnlyList<Piece> parts )
-	{
-		var ids = parts.Select( p => p.Id ).ToHashSet();
+		var ids = IdsOf( parts );
 		Piece? root = null;
-		foreach ( var p in parts )
+		foreach ( var part in parts )
 		{
-			if ( p.Mount != 0 && ids.Contains( p.Mount ) ) continue;
+			if ( IsMountedWithin( ids, part ) ) continue;
 			if ( root != null ) return null;
-			root = p;
+			root = part;
 		}
 		return root;
 	}
 
-	/// <summary>The hand that would put this part down exactly as it stands now.</summary>
-	public static Hand Holding( Piece p )
+	public static Hand HandHolding( Piece piece )
 	{
-		var forward = p.Rotation.Forward;
-		int facing = Placing.Nearest( forward );
-		if ( p.Info.Structure ) return new( p.Kind, facing );
-		if ( p.Info.Prop )
+		var forward = piece.Rotation.Forward;
+		int facing = Placing.NearestQuarter( forward );
+		if ( piece.Info.IsStructure ) return new( piece.Kind, facing );
+		if ( piece.Info.IsProp )
 		{
-			float yaw = MathF.Atan2( forward.y, forward.x ) * 180 / MathF.PI - (p.Kind == PieceKind.Boombox ? 180 : 0);
-			return new( p.Kind, 0, 0, (int)MathF.Round( yaw / Placing.Degrees ) );
+			float yaw = DegreesOf( forward.y, forward.x ) - Placing.PropYawOffset( piece.Kind );
+			return new( piece.Kind, FineTurns: FineTurnsIn( yaw ) );
 		}
-		var up = p.Rotation.Up;
-		var lead = Placing.Lead( up, facing );
-		float angle = MathF.Atan2( Vector3.Dot( Vector3.Cross( lead, forward ), up ), Vector3.Dot( lead, forward ) ) * 180 / MathF.PI;
-		return new( p.Kind, facing, 0, (int)MathF.Round( angle / Placing.Degrees ) );
+		var up = piece.Rotation.Up;
+		var suggested = PadSnapping.SuggestedForward( up, facing );
+		float turned = DegreesOf( Vector3.Dot( Vector3.Cross( suggested, forward ), up ), Vector3.Dot( suggested, forward ) );
+		return new( piece.Kind, facing, FineTurns: FineTurnsIn( turned ) );
 	}
 
-	/// <summary>Where a carried set lands. Parts keep their IDs here. Use <see cref="Stamp"/> for the change.</summary>
-	public static Piece[] Place( Course course, IReadOnlyList<Piece> parts, Aim aim, Hand hand, bool copy, out string problem )
+	public static Change Move( IReadOnlyList<Piece> originals, IReadOnlyList<Piece> placed ) =>
+		new() { Removed = originals.ToArray(), Added = placed.ToArray() };
+
+	public static Change Copy( IReadOnlyList<Piece> placed )
 	{
-		var skip = copy ? null : parts.Select( p => p.Id ).ToHashSet();
-		problem = null;
-		Piece[] result;
-		if ( Root( parts ) is Piece root )
-		{
-			var spot = Placing.At( course, aim, hand with { Kind = root.Kind }, skip );
-			problem = spot.Problem;
-			result = Follow( parts, root, spot.Piece );
-			if ( !root.Info.Structure )
-				result = result.Select( p => p.Id == root.Id ? p with { Mount = spot.Piece.Mount } : p ).ToArray();
-			return result;
-		}
-
-		var solid = parts.Where( p => p.Info.Structure ).ToArray();
-		var box = Bounds( solid.Length > 0 ? solid : parts );
-		var pivot = ((box.Mins + box.Maxs) / 2).WithZ( box.Mins.z );
-		var size = box.Maxs - box.Mins;
-		if ( hand.Quarters % 2 != 0 ) size = new( size.y, size.x, size.z );
-		var at = aim.Point;
-		if ( MathF.Abs( aim.Normal.z ) < .5f )
-		{
-			bool alongX = MathF.Abs( aim.Normal.x ) > MathF.Abs( aim.Normal.y );
-			at += alongX ? new Vector3( MathF.Sign( aim.Normal.x ) * size.x / 2, 0, 0 ) : new Vector3( 0, MathF.Sign( aim.Normal.y ) * size.y / 2, 0 );
-			float foot = aim.Piece != 0 ? course.BoundsOf( aim.Piece ).Mins.z : 0;
-			at.z = foot + MathF.Floor( (at.z - foot + .01f) / Placing.Grid ) * Placing.Grid;
-		}
-		else if ( aim.Normal.z < 0 ) at.z -= size.z;
-		// The set keeps its own place between grid lines, so its edges still meet everything else.
-		float ox = box.Mins.x - MathF.Round( box.Mins.x / Placing.Grid ) * Placing.Grid, oy = box.Mins.y - MathF.Round( box.Mins.y / Placing.Grid ) * Placing.Grid;
-		if ( hand.Quarters % 2 != 0 || MathF.Abs( ox ) < .01f && MathF.Abs( oy ) < .01f ) ox = oy = 0;
-		at.x = Placing.Snap( at.x, size.x, ox );
-		at.y = Placing.Snap( at.y, size.y, oy );
-		var turned = Turned( parts, pivot, hand.Quarters );
-		if ( aim.Piece == 0 && !aim.Air && solid.Length > 0 )
-		{
-			at.z = float.MinValue;
-			var shift = (at - pivot).WithZ( 0 );
-			foreach ( var p in turned )
-			{
-				if ( !p.Info.Structure || p.Position.z > box.Mins.z + 51 ) continue;
-				float level = Placing.Level( course.Ground, p.Info, p.Position + shift, Math.Max( 0, Placing.QuarterOf( p.Rotation ) ) );
-				at.z = MathF.Max( at.z, level - (p.Position.z - box.Mins.z) );
-			}
-		}
-		result = Shifted( turned, at - pivot );
-
-		// Plates that belong to something left behind need a new surface.
-		var ids = parts.Select( p => p.Id ).ToHashSet();
-		for ( int i = 0; i < result.Length; i++ )
-		{
-			var p = result[i];
-			if ( p.Info.Structure || p.Mount != 0 && ids.Contains( p.Mount ) ) continue;
-			int? mount = Placing.Support( course, p, q => copy || !ids.Contains( q.Id ) );
-			if ( mount == null ) problem ??= "Nothing to fix it to";
-			result[i] = p with { Mount = mount ?? 0 };
-		}
-		return result;
-	}
-
-	/// <summary>A move keeps every ID. A copy gets request numbers, and mounts inside the set follow them.</summary>
-	public static Change Stamp( IReadOnlyList<Piece> originals, IReadOnlyList<Piece> placed, bool copy )
-	{
-		if ( !copy ) return new Change { Removed = originals.ToArray(), Added = placed.ToArray() };
-		var map = new Dictionary<int, int>();
-		for ( int i = 0; i < placed.Count; i++ ) map[placed[i].Id] = -1 - i;
-		return new Change { Added = placed.Select( p => p with { Id = map[p.Id], Mount = map.TryGetValue( p.Mount, out int m ) ? m : p.Mount } ).ToArray() };
+		var requestIds = new Dictionary<int, int>();
+		for ( int i = 0; i < placed.Count; i++ ) requestIds[placed[i].Id] = Placing.RequestId( i );
+		return new Change { Added = placed.Select( piece => piece with { Id = requestIds[piece.Id], Mount = requestIds.GetValueOrDefault( piece.Mount, piece.Mount ) } ).ToArray() };
 	}
 
 	public static Change Remove( Course course, IEnumerable<int> ids ) => new() { Removed = course.WithMounted( ids ).ToArray() };
 
-	/// <summary>Everything whose footprint touches a rectangle on the map, at any height.</summary>
-	public static List<int> Range( Course course, Vector3 a, Vector3 b )
+	public static List<int> IdsInRectangle( Course course, Vector3 corner, Vector3 oppositeCorner )
 	{
-		var low = Vector3.Min( a, b ).WithZ( -20000 );
-		var high = Vector3.Max( a, b ).WithZ( 20000 );
-		return course.Near( new BBox( low, high ) ).Select( p => p.Id ).Take( Limit ).ToList();
+		var low = Vector3.Min( corner, oppositeCorner ).WithZ( -ColumnHalfHeight );
+		var high = Vector3.Max( corner, oppositeCorner ).WithZ( ColumnHalfHeight );
+		return course.Near( new BBox( low, high ) ).Select( piece => piece.Id ).Take( MaxSelected ).ToList();
 	}
 
-	/// <summary>True when two changes write the same records.</summary>
-	public static bool Same( Change a, Change b ) => a.Removed.SequenceEqual( b.Removed ) && a.Added.SequenceEqual( b.Added ) &&
-		a.Terrain.SequenceEqual( b.Terrain ) && a.Hidden.SequenceEqual( b.Hidden ) && a.Shown.SequenceEqual( b.Shown );
+	public static bool WriteSameRecords( Change a, Change b ) => a.Removed.SequenceEqual( b.Removed ) && a.Added.SequenceEqual( b.Added ) &&
+		a.Terrain.SequenceEqual( b.Terrain ) && a.HiddenScenery.SequenceEqual( b.HiddenScenery ) && a.ShownScenery.SequenceEqual( b.ShownScenery );
+
+	static HashSet<int> IdsOf( IReadOnlyList<Piece> parts ) => parts.Select( part => part.Id ).ToHashSet();
+	static bool IsMountedWithin( HashSet<int> ids, Piece part ) => part.IsMounted && ids.Contains( part.Mount );
+	static float DegreesOf( float y, float x ) => MathF.Atan2( y, x ) * 180 / MathF.PI;
+	static int FineTurnsIn( float degrees ) => (int)MathF.Round( degrees / Placing.FineTurnDegrees );
+
+	static BBox BoundsOf( IReadOnlyList<Piece> parts )
+	{
+		var bounds = Solids.Bounds( parts[0] );
+		foreach ( var part in parts )
+		{
+			var box = Solids.Bounds( part );
+			bounds = new BBox( Vector3.Min( bounds.Mins, box.Mins ), Vector3.Max( bounds.Maxs, box.Maxs ) );
+		}
+		return bounds;
+	}
+
+	static Piece[] TurnAround( IReadOnlyList<Piece> parts, Vector3 pivot, int quarters )
+	{
+		quarters = Placing.WrapQuarter( quarters );
+		if ( quarters == 0 ) return parts.ToArray();
+		return parts.Select( part => part with { Position = pivot + Placing.TurnByQuarters( part.Position - pivot, quarters ), Rotation = TurnUpright( part.Rotation, quarters ) } ).ToArray();
+	}
+
+	static Rotation TurnUpright( Rotation rotation, int quarters )
+	{
+		int quarter = Placing.QuarterOf( rotation );
+		return quarter >= 0 ? Placing.QuarterRotation( quarter + quarters ) : (Placing.QuarterRotation( quarters ) * rotation).Normal;
+	}
+
+	static Piece[] CarryAlong( IReadOnlyList<Piece> parts, Piece root, Piece target )
+	{
+		int rootQuarter = Placing.QuarterOf( root.Rotation ), targetQuarter = Placing.QuarterOf( target.Rotation );
+		bool staysOnGrid = rootQuarter >= 0 && targetQuarter >= 0;
+		var carried = staysOnGrid
+			? TurnAround( parts, root.Position, targetQuarter - rootQuarter ).Select( part => part with { Position = part.Position - root.Position + target.Position } )
+			: TurnFreely( parts, root, target );
+		return carried.Select( part => part.Id == root.Id ? target : part ).ToArray();
+	}
+
+	static IEnumerable<Piece> TurnFreely( IReadOnlyList<Piece> parts, Piece root, Piece target )
+	{
+		var turn = target.Rotation * root.Rotation.Inverse;
+		return parts.Select( part => part with { Position = target.Position + turn * (part.Position - root.Position), Rotation = (turn * part.Rotation).Normal } );
+	}
+
+	static CarriedPlacement PlaceLooseSet( Course course, IReadOnlyList<Piece> parts, Aim aim, int quarterTurns, IReadOnlySet<int> ignoredIds )
+	{
+		var structures = parts.Where( part => part.Info.IsStructure ).ToArray();
+		var bounds = BoundsOf( structures.Length > 0 ? structures : parts );
+		var pivot = ((bounds.Mins + bounds.Maxs) / 2).WithZ( bounds.Mins.z );
+		var turned = TurnAround( parts, pivot, quarterTurns );
+		var landing = SnapLooseSet( course, aim, bounds, quarterTurns );
+		if ( aim.PieceId == 0 && !aim.OnWorkPlane && structures.Length > 0 )
+			landing.z = BaseHeightOnGround( course.Ground, turned, bounds.Mins.z, (landing - pivot).WithZ( 0 ) );
+		var shift = landing - pivot;
+		return Remount( course, turned.Select( part => part with { Position = part.Position + shift } ).ToArray(), ignoredIds );
+	}
+
+	static Vector3 SnapLooseSet( Course course, Aim aim, BBox bounds, int quarterTurns )
+	{
+		var size = bounds.Maxs - bounds.Mins;
+		if ( Placing.IsSideways( quarterTurns ) ) size = new( size.y, size.x, size.z );
+		var landing = aim.Point;
+		if ( MathF.Abs( aim.Normal.z ) < WallNormalZ )
+		{
+			bool wallFacesX = MathF.Abs( aim.Normal.x ) > MathF.Abs( aim.Normal.y );
+			landing += wallFacesX ? new Vector3( MathF.Sign( aim.Normal.x ) * size.x / 2, 0, 0 ) : new Vector3( 0, MathF.Sign( aim.Normal.y ) * size.y / 2, 0 );
+			float foot = aim.PieceId != 0 ? course.BoundsOf( aim.PieceId ).Mins.z : 0;
+			landing.z = foot + MathF.Floor( (landing.z - foot + RoundingSlack) / Placing.Grid ) * Placing.Grid;
+		}
+		else if ( aim.Normal.z < 0 ) landing.z -= size.z;
+		var gridOffset = GridOffset( bounds.Mins, quarterTurns );
+		landing.x = Placing.SnapCentre( landing.x, size.x, gridOffset.x );
+		landing.y = Placing.SnapCentre( landing.y, size.y, gridOffset.y );
+		return landing;
+	}
+
+	/// <summary>A set that stands between grid lines keeps its place there, so its edges still meet everything else.</summary>
+	static Vector2 GridOffset( Vector3 corner, int quarterTurns )
+	{
+		static float OffsetFromLine( float value ) => value - MathF.Round( value / Placing.Grid ) * Placing.Grid;
+		float x = OffsetFromLine( corner.x ), y = OffsetFromLine( corner.y );
+		bool onGrid = MathF.Abs( x ) < OnGridTolerance && MathF.Abs( y ) < OnGridTolerance;
+		return onGrid || Placing.IsSideways( quarterTurns ) ? new( 0, 0 ) : new( x, y );
+	}
+
+	static float BaseHeightOnGround( Ground ground, IReadOnlyList<Piece> parts, float bottom, Vector3 shift )
+	{
+		float baseHeight = float.MinValue;
+		foreach ( var part in parts )
+		{
+			bool inBottomLayer = part.Position.z <= bottom + BottomLayerHeight;
+			if ( !part.Info.IsStructure || !inBottomLayer ) continue;
+			float partBase = GroundFit.BaseHeight( ground, part.Info, part.Position + shift, Math.Max( 0, Placing.QuarterOf( part.Rotation ) ) );
+			baseHeight = MathF.Max( baseHeight, partBase - (part.Position.z - bottom) );
+		}
+		return baseHeight;
+	}
+
+	static CarriedPlacement Remount( Course course, Piece[] parts, IReadOnlySet<int> ignoredIds )
+	{
+		var ids = IdsOf( parts );
+		string problem = null;
+		for ( int i = 0; i < parts.Length; i++ )
+		{
+			if ( parts[i].Info.IsStructure || IsMountedWithin( ids, parts[i] ) ) continue;
+			int? support = Placing.FindSupport( course, parts[i], ignoredIds );
+			if ( support == null ) problem = "Nothing to fix it to";
+			parts[i] = parts[i] with { Mount = support ?? 0 };
+		}
+		return new( parts, problem );
+	}
 }
