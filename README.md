@@ -31,3 +31,5 @@ hit a jump, miss the roof, try again.
 ## Working on it
 
 Make a branch, push it and open a pull request, so two people never overwrite each other.
+
+Unit tests for the rules are in `UnitTests`. Run them from the solution s&box generates for the project.
